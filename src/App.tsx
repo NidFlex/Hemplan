@@ -131,6 +131,7 @@ export default function App() {
   const [placementEntry, setPlacementEntry] = useState<CatalogEntry | null>(null);
   const [printSheet, setPrintSheet] = useState<{ data: PrintSheetData; planSvg: string } | null>(null);
   const [selected, setSelected] = useState<Selection>(null);
+    const [showHeatmap, setShowHeatmap] = useState(false);
   const floor = project?.floors.find(candidate => candidate.id === floorId) ?? project?.floors[0];
   const projectCircuits = project?.circuits;
   const projectSettings = project?.settings;
@@ -644,6 +645,14 @@ export default function App() {
                     <button type="button" onClick={buildAutomaticTrunks}>Магистрали</button>
                     <button type="button" onClick={addWaterPoints}>Автокомплект ВК</button>
                     <button type="button" onClick={addVentilationNodes}>Автокомплект ОВ</button>
+                                    <button 
+                                      className={showHeatmap ? 'active' : ''} 
+                                      type="button" 
+                                      onClick={() => setShowHeatmap(!showHeatmap)}
+                                      title="Тепловая карта нагрузки"
+                                    >
+                                      🔥
+                                    </button>
                     <span>{tool === 'trunk'
                       ? 'Выберите пучок на плане для настройки уровня и состава'
                       : tool === 'route'
@@ -679,6 +688,7 @@ export default function App() {
                     onChange={updateFloor}
                     onCancelPlacement={cancelCatalogPlacement}
                     onSaveToLibrary={saveSelectedItemToLibrary}
+                                  showHeatmap={showHeatmap}
                   />
                 : <Plan3D floor={floor} selected={selected} routeHeight={routeHeight} onSelect={setSelected} />}
                 </>

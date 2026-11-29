@@ -14,7 +14,7 @@ import {
   prepareRouteSegment,
 } from '../domain/route-editing';
 import type { PrintSystem } from '../domain/print-sheets';
-import type { Circuit, Floor, Item, Node, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
+import type { Circuit, Floor, Item, Node, Opening, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
 
 type Tool = 'select' | 'wall' | 'route' | 'trunk' | 'place';
 type RouteKind = 'link' | 'water' | 'drain' | 'vent' | 'trunk';
@@ -55,6 +55,7 @@ type Props = {
   onChange: (update: (floor: Floor) => Floor) => void;
   onCancelPlacement: () => void;
   onSaveToLibrary: (item: Item) => void;
+  showHeatmap?: boolean;
 };
 
 const colors = {
@@ -155,9 +156,62 @@ function markerColor(node: Node) {
   return colors.node;
 }
 
+function calculateRoomHeatmap(floor: Floor, rooms: ReturnType<typeof buildRooms>['rooms']) {
+  const heatmap: Record<string, { power: number; opacity: number }> = {};
+  
+  for (const room of rooms) {
+    let power = 0;
+    for (const node of floor.nodes) {
+      // Check if node is in this room
+      const roomAtNode = roomAt({ x: node.x, y: node.y }, floor.walls, floor.openings, floor.roomNames);
+      if (roomAtNode !== room.id) continue;
+      
+      if (['outlet', 'outlet380', 'power'].includes(node.kind)) {
+        // Find nearest item with wattage
+        let maxWatt = 0;
+        for (const item of floor.items) {
+          const itemWatt = item.watt || 0;
+          if (itemWatt > 0) {
+            const dist = Math.hypot(item.x + item.w / 2 - node.x, item.y + item.h / 2 - node.y);
+            if (dist < 1.1 && itemWatt > maxWatt) {
+              maxWatt = itemWatt;
+            }
+          }
+        }
+        power += Math.max(maxWatt, 150) * (node.count || 1);
+      } else if (['light', 'spot', 'led'].includes(node.kind)) {
+        const watt = node.kind === 'led' ? 25 : node.kind === 'spot' ? 12 : 80;
+        power += watt * (node.count || 1);
+      }
+    }
+    
+    const density = power / Math.max(1, room.area);
+    if (density > 140) {
+      const opacity = Math.min(0.42, Math.max(0.05, (density - 140) / 700));
+      heatmap[room.id] = { power, opacity };
+    }
+  }
+  
+  return heatmap;
+}
+
+function roomAt(point: Pt, walls: Wall[], openings: Opening[], roomNames: Record<string, string>): string | null {
+  // Simple point-in-polygon for room detection
+  // This is a simplified version - in reality we'd use the buildRooms result
+  const { rooms } = buildRooms({ walls, openings, roomNames });
+  for (const room of rooms) {
+    if (point.x >= room.bbox.x && point.x <= room.bbox.x + room.bbox.w &&
+        point.y >= room.bbox.y && point.y <= room.bbox.y + room.bbox.h) {
+      return room.id;
+    }
+  }
+  return null;
+}
+
 export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet,
   onSelect, onChange, onCancelPlacement, onSaveToLibrary, onPrintSheet,
+  showHeatmap = false,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
@@ -836,6 +890,26 @@ export default function Plan2D({
             <text x={room.centroid.x} y={room.centroid.y + 0.15} className="plan-room-area" textAnchor="middle">{room.area.toFixed(1)} м²</text>
           </g>
         ))}
+
+                {showHeatmap && (() => {
+                  const heatmap = calculateRoomHeatmap(floor, rooms);
+                  return Object.entries(heatmap).map(([roomId, data]) => {
+                    const room = rooms.find(r => r.id === roomId);
+                    if (!room) return null;
+                    return (
+                      <rect
+                        key={`heat-${roomId}`}
+                        x={room.bbox.x}
+                        y={room.bbox.y}
+                        width={room.bbox.w}
+                        height={room.bbox.h}
+                        fill="#ff3d8a"
+                        fillOpacity={data.opacity}
+                        pointerEvents="none"
+                      />
+                    );
+                  });
+                })()}
 
         {floor.walls.map(wall => {
           const isSelected = selected?.kind === 'wall' && selected.id === wall.id;
