@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { buildRooms, distToSegment, polygonsIntersect, rectPolygon, wallFrame } from './geometry';
+import type { Floor, Wall } from './types';
+
+const wall = (id: string, ax: number, ay: number, bx: number, by: number, thickness = 0.12): Wall => ({
+  id, a: { x: ax, y: ay }, b: { x: bx, y: by }, thickness, kind: 'ext', height: 2.7,
+});
+
+function apartment(divider = true, openings: Floor['openings'] = []): Pick<Floor, 'walls' | 'openings' | 'roomNames'> {
+  const walls = [
+    wall('north', 0, 0, 4, 0),
+    wall('east', 4, 0, 4, 3),
+    wall('south', 4, 3, 0, 3),
+    wall('west', 0, 3, 0, 0),
+  ];
+  if (divider) walls.push({ ...wall('divider', 2, 0, 2, 3), kind: 'part' });
+  return { walls, openings, roomNames: {} };
+}
+
+describe('geometry primitives', () => {
+  it('uses the bounded segment for distance and returns a unit wall frame', () => {
+    expect(distToSegment({ x: 4, y: 1 }, { x: 0, y: 0 }, { x: 2, y: 0 })).toBeCloseTo(Math.sqrt(5));
+    const frame = wallFrame(wall('w', 1, 1, 4, 5));
+    expect(Math.hypot(frame.ux, frame.uy)).toBeCloseTo(1);
+    expect(Math.hypot(frame.nx, frame.ny)).toBeCloseTo(1);
+  });
+
+  it('rotates a rectangle around its center and treats touching edges as non-overlapping', () => {
+    const rotated = rectPolygon({ x: 0, y: 0, w: 2, h: 1, rot: 136 });
+    expect(rotated).toHaveLength(4);
+    expect(Math.hypot(rotated[1].x - rotated[0].x, rotated[1].y - rotated[0].y)).toBeCloseTo(2);
+    expect(polygonsIntersect(
+      [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
+      [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 1 }, { x: 1, y: 1 }],
+    )).toBe(false);
+  });
+});
+
+describe('room extraction', () => {
+  it('keeps a divided plan connected through two openings and separates it when they are removed', () => {
+    const door = (id: string, offset: number) => ({
+      id, wallId: 'divider', type: 'door' as const, offset, width: 0.7, height: 2, sill: 0,
+    });
+    const connected = buildRooms(apartment(true, [door('door-a', 0.8), door('door-b', 2.2)]));
+    const divided = buildRooms(apartment());
+    expect(connected.rooms).toHaveLength(1);
+    expect(divided.rooms).toHaveLength(2);
+  });
+
+  it('treats a window opening as passable in room extraction, as v43 does', () => {
+    const window = {
+      id: 'window', wallId: 'divider', type: 'window' as const, offset: 1.5, width: 0.8, height: 1.2, sill: 0.8,
+    };
+
+    expect(buildRooms(apartment(true, [window])).rooms).toHaveLength(1);
+  });
+
+  it('keeps external window openings from connecting the room to the outside', () => {
+    const window = {
+      id: 'window', wallId: 'north', type: 'window' as const, offset: 2, width: 0.8, height: 1.2, sill: 0.8,
+    };
+
+    expect(buildRooms(apartment(false, [window])).rooms).toHaveLength(1);
+  });
+});

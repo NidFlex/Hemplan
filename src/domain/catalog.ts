@@ -1,0 +1,261 @@
+import { resolveItemMove } from './placement';
+import type { Circuit, Floor, Pt } from './types';
+
+export type CatalogCategory = 'kitchen' | 'furniture' | 'bathroom' | 'technology' | 'electrical' | 'water' | 'ventilation' | 'my';
+
+type CatalogItem = {
+  id: string;
+  category: CatalogCategory;
+  label: string;
+  kind: 'item';
+  itemKind: string;
+  width: number;
+  depth: number;
+  height: number;
+  elevation: number;
+  watt: number;
+  color?: string;
+  module?: Record<string, unknown>;
+  libraryId?: string;
+};
+
+type CatalogElectrical = {
+  id: string;
+  category: 'electrical';
+  label: string;
+  kind: 'electrical';
+  nodeKind: string;
+  height: number;
+  circuitKind: string | null;
+};
+
+type CatalogWater = {
+  id: string;
+  category: 'water';
+  label: string;
+  kind: 'water';
+  nodeType: string;
+  height: number;
+  cold: boolean;
+  hot: boolean;
+  flow: number;
+  drainDiameter: number;
+};
+
+type CatalogVentilation = {
+  id: string;
+  category: 'ventilation';
+  label: string;
+  kind: 'ventilation';
+  nodeType: string;
+  height: number;
+  flow: number;
+  diameter: number;
+} | {
+  id: string;
+  category: 'ventilation';
+  label: string;
+  kind: 'shaft';
+  area: number;
+};
+
+export type CatalogEntry = CatalogItem | CatalogElectrical | CatalogWater | CatalogVentilation;
+export type CatalogSelection = { kind: 'item' | 'node' | 'water' | 'vent' | 'shaft'; id: string };
+
+export const catalogCategories: Array<{ id: CatalogCategory; name: string }> = [
+  { id: 'kitchen', name: 'Кухня' },
+  { id: 'furniture', name: 'Мебель' },
+  { id: 'bathroom', name: 'Санузел' },
+  { id: 'technology', name: 'Техника' },
+  { id: 'electrical', name: 'Электрика' },
+  { id: 'water', name: 'Вода' },
+  { id: 'ventilation', name: 'Вентиляция' },
+  { id: 'my', name: 'Мои объекты' },
+];
+
+const item = (
+  id: string, category: CatalogCategory, label: string, itemKind: string,
+  width: number, depth: number, height: number, watt = 0,
+): CatalogItem => ({ id, category, label, kind: 'item', itemKind, width, depth, height, elevation: 0, watt });
+
+const electrical = (
+  id: string, label: string, nodeKind: string, height: number, circuitKind: string | null,
+): CatalogElectrical => ({ id, category: 'electrical', label, kind: 'electrical', nodeKind, height, circuitKind });
+
+const water = (
+  id: string, label: string, nodeType: string, height: number,
+  cold: boolean, hot: boolean, flow: number, drainDiameter: number,
+): CatalogWater => ({ id, category: 'water', label, kind: 'water', nodeType, height, cold, hot, flow, drainDiameter });
+
+const vent = (
+  id: string, label: string, nodeType: string, height: number, flow: number, diameter: number,
+): CatalogVentilation => ({ id, category: 'ventilation', label, kind: 'ventilation', nodeType, height, flow, diameter });
+
+export const catalogEntries: CatalogEntry[] = [
+  item('fridge', 'kitchen', 'Холодильник', 'fridge', 0.68, 0.66, 1.9, 150),
+  item('cooktop', 'kitchen', 'Варочная панель', 'cooktop', 0.6, 0.52, 0.95, 3500),
+  item('oven', 'kitchen', 'Духовой шкаф', 'oven', 0.6, 0.6, 1.2, 3000),
+  item('hood', 'kitchen', 'Вытяжка', 'hood', 0.6, 0.5, 2.05, 200),
+  item('microwave', 'kitchen', 'СВЧ', 'mw', 0.44, 0.35, 0.35, 1200),
+  item('sink', 'kitchen', 'Мойка', 'sink', 0.6, 0.45, 1, 0),
+  item('dishwasher', 'kitchen', 'Посудомоечная машина', 'dw', 0.6, 0.6, 0.86, 1800),
+  item('coffee', 'kitchen', 'Кофемашина', 'coffee', 0.3, 0.42, 0.4, 1300),
+  item('stool', 'kitchen', 'Табурет', 'stool', 0.38, 0.38, 0.75),
+  item('bed', 'furniture', 'Кровать', 'bed', 1.7, 2.1, 0.55),
+  item('sofa', 'furniture', 'Диван', 'sofa', 2, 0.9, 0.85),
+  item('desk', 'furniture', 'Стол', 'desk', 1.4, 0.7, 0.75),
+  item('chair', 'furniture', 'Кресло', 'chair', 0.52, 0.55, 0.95),
+  item('wardrobe', 'furniture', 'Шкаф', 'wardrobe', 0.8, 0.6, 2.3),
+  item('nightstand', 'furniture', 'Тумба', 'night', 0.45, 0.4, 0.5),
+  item('console', 'furniture', 'Тумба ТВ', 'console', 1.8, 0.4, 0.5),
+  item('rug', 'furniture', 'Ковёр', 'rug', 1.6, 2.3, 0.02),
+  item('plant', 'furniture', 'Растение', 'plant', 0.4, 0.4, 1.2),
+  item('lamp', 'furniture', 'Торшер', 'lamp', 0.28, 0.28, 1.6, 60),
+  item('tub', 'bathroom', 'Ванна', 'tub', 1.6, 0.75, 0.6),
+  item('shower', 'bathroom', 'Душевая', 'shower', 0.9, 0.9, 2.1),
+  item('wc', 'bathroom', 'Унитаз', 'wc', 0.4, 0.65, 0.8),
+  item('basin', 'bathroom', 'Раковина', 'basin', 0.48, 0.5, 0.95),
+  item('bidet', 'bathroom', 'Биде', 'bidet', 0.4, 0.6, 0.4),
+  item('washer', 'bathroom', 'Стиральная машина', 'washer', 0.6, 0.6, 0.85, 2000),
+  item('dryer', 'bathroom', 'Сушильная машина', 'dryer', 0.6, 0.6, 0.85, 2500),
+  item('boiler', 'bathroom', 'Бойлер', 'boiler', 0.5, 0.45, 1.5, 2000),
+  item('towel-rail', 'bathroom', 'Полотенцесушитель', 'towel', 0.5, 0.12, 1.8),
+  item('tv', 'technology', 'Телевизор', 'tvset', 1.25, 0.08, 1.4, 150),
+  item('screen', 'technology', 'Экран', 'screen', 2.2, 0.05, 1.95, 120),
+  item('projector', 'technology', 'Проектор', 'ust', 0.3, 0.3, 0.66, 300),
+  item('soundbar', 'technology', 'Саундбар', 'soundbar', 1, 0.1, 0.72, 120),
+  item('speaker', 'technology', 'Колонка', 'alice', 0.15, 0.15, 0.22, 20),
+  item('router', 'technology', 'Роутер', 'router', 0.2, 0.2, 1.2, 15),
+  item('robot-vacuum', 'technology', 'Робот-пылесос', 'robot', 0.35, 0.35, 0.1, 60),
+  item('air-conditioner', 'technology', 'Кондиционер', 'ac', 0.85, 0.22, 2.35, 900),
+  item('charger', 'technology', 'Зарядка', 'charger', 0.2, 0.15, 0.12, 120),
+  electrical('panel', 'Щиток', 'panel', 1.5, null),
+  electrical('junction-box', 'Распределительная коробка', 'jbox', 2.45, 'out'),
+  electrical('outlet', 'Розетка 220 В', 'outlet', 0.3, 'out'),
+  electrical('outlet-380', 'Розетка 380 В', 'outlet380', 0.4, 'power'),
+  electrical('usb', 'USB 5 В', 'usb', 0.95, 'out'),
+  electrical('smart-outlet', 'Умная розетка', 'smart', 0.3, 'out'),
+  electrical('switch', 'Выключатель', 'switch', 0.9, 'light'),
+  electrical('pass-switch', 'Проходной выключатель', 'pass', 0.9, 'light'),
+  electrical('light', 'Светильник', 'light', 2.6, 'light'),
+  electrical('spot', 'Спот', 'spot', 2.6, 'light'),
+  electrical('led', 'LED-лента', 'led', 2.4, 'light'),
+  electrical('sensor', 'Датчик', 'sensor', 2.4, 'light'),
+  electrical('rj45', 'Порт Cat6', 'rj45', 0.3, 'net'),
+  electrical('tv-antenna', 'ТВ-антенна', 'tv', 1, 'net'),
+  electrical('hdmi', 'HDMI', 'hdmi', 0.3, 'net'),
+  electrical('power-outlet', 'Силовая линия 380 В', 'power', 0.3, 'power'),
+  electrical('ac-outlet', 'Вывод кондиционера', 'ac_out', 2.2, 'power'),
+  water('water-point', 'Водорозетка ХВ + ГВ', 'wpoint', 0.55, true, true, 0.12, 0),
+  water('cold-water', 'Вывод холодной воды', 'wcold', 0.55, true, false, 0.1, 0),
+  water('hot-water', 'Вывод горячей воды', 'whot', 0.55, false, true, 0.1, 0),
+  water('drain', 'Слив', 'drain', 0.25, false, false, 0.1, 50),
+  vent('fan', 'Вентилятор', 'fan', 2.45, 100, 125),
+  vent('grille', 'Решётка', 'grille', 2.5, 0, 100),
+  vent('kitchen-hood', 'Кухонная вытяжка', 'hood', 1.6, 450, 150),
+  vent('supply-valve', 'Приточный клапан', 'supply', 2.2, 30, 100),
+  { id: 'vent-shaft', category: 'ventilation', label: 'Вентиляционная шахта', kind: 'shaft', area: 0.026 },
+];
+
+function nextId(prefix: string) {
+  return `${prefix}-${crypto.randomUUID()}`;
+}
+
+function defaultCircuit(circuits: Circuit[], kind: string) {
+  return circuits.find(circuit => circuit.kind === kind)?.id ?? null;
+}
+
+export function placeCatalogEntry(
+  floor: Floor,
+  circuits: Circuit[],
+  entry: CatalogEntry,
+  point: Pt,
+  rotation = 0,
+): { floor: Floor; selection: CatalogSelection | null; error: string | null } {
+  if (entry.kind === 'item') {
+    const candidate = {
+      id: nextId(entry.id),
+      kind: entry.itemKind,
+      x: point.x - entry.width / 2,
+      y: point.y - entry.depth / 2,
+      w: entry.width,
+      h: entry.depth,
+      rot: rotation,
+      z0: entry.elevation,
+      z1: entry.elevation + entry.height,
+      label: entry.label,
+      watt: entry.watt,
+      color: entry.color,
+      module: entry.module,
+    };
+    const placement = resolveItemMove(floor, candidate, { x: candidate.x, y: candidate.y });
+    if (!placement.ok) return { floor, selection: null, error: 'Здесь объект пересекается со стеной или другим предметом' };
+    const host = placement.surfaceId ? floor.items.find(item => item.id === placement.surfaceId) : undefined;
+    const placed = {
+      ...candidate,
+      x: placement.x,
+      y: placement.y,
+      rot: placement.rot,
+      z0: host?.z1 ?? candidate.z0,
+      z1: (host?.z1 ?? candidate.z0) + entry.height,
+      hostId: host?.id,
+    };
+    return {
+      floor: { ...floor, items: [...floor.items, placed] },
+      selection: { kind: 'item', id: placed.id },
+      error: null,
+    };
+  }
+
+  if (entry.kind === 'electrical') {
+    const node = {
+      id: nextId(entry.id),
+      kind: entry.nodeKind,
+      x: point.x,
+      y: point.y,
+      h: entry.height,
+      count: 1,
+      circuitId: entry.circuitKind ? defaultCircuit(circuits, entry.circuitKind) : null,
+      feedId: null,
+      note: '',
+      label: entry.label,
+      floorId: floor.id,
+    };
+    return { floor: { ...floor, nodes: [...floor.nodes, node] }, selection: { kind: 'node', id: node.id }, error: null };
+  }
+
+  if (entry.kind === 'water') {
+    const node = {
+      id: nextId(entry.id),
+      type: entry.nodeType,
+      note: entry.label,
+      x: point.x,
+      y: point.y,
+      h: entry.height,
+      cold: entry.cold,
+      hot: entry.hot,
+      flow: entry.flow,
+      drainDia: entry.drainDiameter,
+    };
+    return { floor: { ...floor, waterNodes: [...floor.waterNodes, node] }, selection: { kind: 'water', id: node.id }, error: null };
+  }
+
+  if (entry.kind === 'shaft') {
+    const shaft = { id: nextId(entry.id), x: point.x, y: point.y, area: entry.area, label: entry.label };
+    return { floor: { ...floor, shafts: [...floor.shafts, shaft] }, selection: { kind: 'shaft', id: shaft.id }, error: null };
+  }
+
+  const node = {
+    id: nextId(entry.id),
+    type: entry.nodeType,
+    note: entry.label,
+    x: point.x,
+    y: point.y,
+    h: entry.height,
+    flow: entry.flow,
+    ductDia: entry.diameter,
+    shaftId: null,
+    checkValve: entry.nodeType !== 'supply',
+  };
+  return { floor: { ...floor, ventNodes: [...floor.ventNodes, node] }, selection: { kind: 'vent', id: node.id }, error: null };
+}

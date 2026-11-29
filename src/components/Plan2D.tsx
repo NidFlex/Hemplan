@@ -1,0 +1,1045 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { normalizeCabinetModule } from '../domain/cabinet';
+import { buildRooms, openingCenter, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
+import { resolveItemMove } from '../domain/placement';
+import { createOrthogonalRouter } from '../domain/routing';
+import { placeCatalogEntry, type CatalogEntry } from '../domain/catalog';
+import { detachTrunkMember, findTrunkTap } from '../domain/trunks';
+import {
+  filletRoute,
+  insertRoutePoint,
+  moveRouteSegment,
+  moveRouteVertex,
+  orthogonalizeRoute,
+  prepareRouteSegment,
+} from '../domain/route-editing';
+import type { PrintSystem } from '../domain/print-sheets';
+import type { Circuit, Floor, Item, Node, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
+
+type Tool = 'select' | 'wall' | 'route' | 'trunk' | 'place';
+type RouteKind = 'link' | 'water' | 'drain' | 'vent' | 'trunk';
+type RoutePath = { key: string; kind: RouteKind; id: string; system: PrintSystem; color: string; points: RoutePoint[]; tap?: Pt };
+export type Selection =
+  | { kind: 'wall'; id: string }
+  | { kind: 'opening'; id: string }
+  | { kind: 'item'; id: string }
+  | { kind: 'node'; id: string }
+  | { kind: 'water'; id: string }
+  | { kind: 'vent'; id: string }
+  | { kind: 'shaft'; id: string }
+  | { kind: 'trunk'; id: string }
+  | { kind: 'room'; id: string }
+  | null;
+type Gesture =
+  | { kind: 'pan'; x: number; y: number; centerX: number; centerY: number }
+  | { kind: 'move-item'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-node'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-water'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-vent'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-shaft'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-route-vertex'; route: RoutePath; index: number; points: RoutePoint[] }
+  | { kind: 'move-route-segment'; route: RoutePath; index: number; horizontal: boolean; startAxis: number; points: RoutePoint[] }
+  | { kind: 'draw-wall'; start: Pt; end: Pt };
+
+type Props = {
+  floor: Floor;
+  tool: Tool;
+  placement: CatalogEntry | null;
+  circuits: Circuit[];
+  selected: Selection;
+  librarySaved: boolean;
+  routeHeight: number;
+  routeFillet: number;
+  onPrintSheet: (system: PrintSystem) => void;
+  onSelect: (selection: Selection) => void;
+  onChange: (update: (floor: Floor) => Floor) => void;
+  onCancelPlacement: () => void;
+  onSaveToLibrary: (item: Item) => void;
+};
+
+const colors = {
+  room: '#111b2a',
+  grid: '#243247',
+  gridMajor: '#34445d',
+  wall: '#73849b',
+  exterior: '#bac6d8',
+  opening: '#111b2a',
+  glass: '#39b8d5',
+  item: '#b78354',
+  itemSelected: '#57e6bf',
+  node: '#5d8fff',
+  panel: '#ffac57',
+  route: '#d7854c',
+  water: '#56c9d8',
+  vent: '#a4d17c',
+  shaft: '#a777ff',
+};
+
+function snap(value: number, grid = 0.05) {
+  return Math.round(value / grid) * grid;
+}
+
+function polygonPoints(points: Pt[]) {
+  return points.map(point => `${point.x},${point.y}`).join(' ');
+}
+
+function routePathData(points: RoutePoint[], radius: number) {
+  return filletRoute(points, radius)
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
+    .join(' ');
+}
+
+function closestSegment(points: RoutePoint[], point: Pt) {
+  let best: { index: number; distance: number; horizontal: boolean } | null = null;
+  for (let index = 0; index < points.length - 1; index++) {
+    const start = points[index];
+    const end = points[index + 1];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared < 1e-9) continue;
+    const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+    const distance = Math.hypot(point.x - (start.x + dx * t), point.y - (start.y + dy * t));
+    if (!best || distance < best.distance) {
+      best = { index, distance, horizontal: Math.abs(dx) >= Math.abs(dy) };
+    }
+  }
+  return best;
+}
+
+function routeWithEndpoints(
+  manual: RoutePoint[] | undefined,
+  start: RoutePoint,
+  end: RoutePoint,
+  route: (from: Pt, to: Pt) => Pt[],
+): RoutePoint[] {
+  if (manual && manual.length > 1) {
+    const points = manual.map(point => ({ ...point }));
+    points[0] = { ...points[0], ...start };
+    points[points.length - 1] = { ...points[points.length - 1], ...end };
+    return orthogonalizeRoute(points);
+  }
+  const points = route(start, end).map((point, index, all) => ({
+    ...point,
+    z: index === 0 ? start.z : index === all.length - 1 ? end.z : ((start.z ?? 0) + (end.z ?? 0)) / 2,
+  }));
+  return orthogonalizeRoute(points);
+}
+
+function getWorldPoint(svg: SVGSVGElement, clientX: number, clientY: number): Pt {
+  const matrix = svg.getScreenCTM();
+  if (!matrix) throw new Error('План пока не готов к взаимодействию');
+  const point = svg.createSVGPoint();
+  point.x = clientX;
+  point.y = clientY;
+  const transformed = point.matrixTransform(matrix.inverse());
+  return { x: transformed.x, y: transformed.y };
+}
+
+function itemColor(kind: string) {
+  if (['fridge', 'washer', 'dw', 'oven'].includes(kind)) return '#8897aa';
+  if (['sink', 'basin', 'wc', 'tub', 'shower'].includes(kind)) return '#56aebe';
+  if (kind === 'rug') return '#78634a';
+  return colors.item;
+}
+
+const cabinetCounterColors: Record<string, string> = {
+  stone: '#B9BFC8', wood: '#B07C46', steel: '#A8B2BE', dark: '#4A5260',
+};
+
+function markerColor(node: Node) {
+  if (node.kind === 'panel') return colors.panel;
+  if (node.kind === 'jbox') return '#a777ff';
+  if (['light', 'spot', 'led', 'switch'].includes(node.kind)) return '#ffca64';
+  if (node.kind === 'outlet380') return '#e75d9d';
+  return colors.node;
+}
+
+export default function Plan2D({
+  floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet,
+  onSelect, onChange, onCancelPlacement, onSaveToLibrary, onPrintSheet,
+}: Props) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const gestureRef = useRef<Gesture | null>(null);
+  const spaceRef = useRef(false);
+  const [drawingPreview, setDrawingPreview] = useState<{ start: Pt; end: Pt } | null>(null);
+  const [placementMessage, setPlacementMessage] = useState('');
+  const [trunkMemberSelectionState, setTrunkMemberSelectionState] = useState({ trunkId: '', memberId: '' });
+  const [placementRotationState, setPlacementRotationState] = useState<{ entryId: string | null; degrees: number }>({ entryId: null, degrees: 0 });
+  const placementRotation = placement?.id === placementRotationState.entryId ? placementRotationState.degrees : 0;
+  const [camera, setCamera] = useState<{ x: number | null; y: number | null; zoom: number }>({ x: null, y: null, zoom: 1 });
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const zoomFactor = Math.exp(-event.deltaY * 0.001);
+      setCamera(current => ({ ...current, zoom: Math.min(5, Math.max(0.35, current.zoom * zoomFactor)) }));
+    };
+    svg.addEventListener('wheel', handleWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', handleWheel);
+  }, []);
+  const roomWalls = floor.walls;
+  const roomOpenings = floor.openings;
+  const roomNames = floor.roomNames;
+  const { rooms } = useMemo(
+    () => buildRooms({ walls: roomWalls, openings: roomOpenings, roomNames }),
+    [roomWalls, roomOpenings, roomNames],
+  );
+  const router = useMemo(
+    () => createOrthogonalRouter({ walls: floor.walls, openings: floor.openings }),
+    [floor.walls, floor.openings],
+  );
+  const routePaths = useMemo(() => {
+    const result: RoutePath[] = [];
+    for (const link of floor.links) {
+      const from = floor.nodes.find(node => node.id === link.fromId);
+      const to = floor.nodes.find(node => node.id === link.toId);
+      if (!from || !to) continue;
+      const basePoints = routeWithEndpoints(
+        link.waypoints.length ? [from, ...link.waypoints, to] : undefined,
+        { ...from, z: from.h },
+        { ...to, z: to.h },
+        router,
+      );
+      const toTap = tool === 'route' ? null : findTrunkTap(to, to.id, 'elec', floor.trunks);
+      const fromTap = tool === 'route' || toTap ? null : findTrunkTap(from, from.id, 'elec', floor.trunks);
+      const tap = toTap?.point ?? fromTap?.point;
+      result.push({
+        key: `link:${link.id}`,
+        kind: 'link',
+        id: link.id,
+        system: 'elec',
+        color: link.role === 'trunk' ? '#d7854c' : link.role === 'branch' ? '#9a7ce0' : colors.node,
+        points: toTap
+          ? [{ ...toTap.point, z: to.h }, { x: to.x, y: to.y, z: to.h }]
+          : fromTap
+            ? [{ x: from.x, y: from.y, z: from.h }, { ...fromTap.point, z: from.h }]
+            : basePoints,
+        ...(tap ? { tap } : {}),
+      });
+    }
+    for (const node of floor.waterNodes) {
+      if (node.cold || node.hot) {
+        const trunkTap = tool === 'route' ? null : findTrunkTap(node, node.id, 'water', floor.trunks);
+        result.push({
+          key: `water:${node.id}`,
+          kind: 'water',
+          id: node.id,
+          system: 'water',
+          color: colors.water,
+          points: trunkTap
+            ? [{ ...trunkTap.point, z: node.h }, { x: node.x, y: node.y, z: node.h }]
+            : routeWithEndpoints(
+              node.waypoints,
+              { ...floor.collector, z: floor.collector.h },
+              { x: node.x, y: node.y, z: node.h },
+              router,
+            ),
+          ...(trunkTap ? { tap: trunkTap.point } : {}),
+        });
+      }
+      if (node.drainDia > 0) {
+        result.push({
+          key: `drain:${node.id}`,
+          kind: 'drain',
+          id: node.id,
+          system: 'water',
+          color: '#8793a4',
+          points: routeWithEndpoints(
+            node.drainWaypoints,
+            { x: node.x, y: node.y, z: node.h },
+            { ...floor.riser, z: 0.05 },
+            router,
+          ),
+        });
+      }
+    }
+    for (const node of floor.ventNodes) {
+      const shaft = floor.shafts.find(candidate => candidate.id === node.shaftId);
+      if (!shaft || node.type === 'supply') continue;
+      const trunkTap = tool === 'route' ? null : findTrunkTap(node, node.id, 'vent', floor.trunks);
+      result.push({
+        key: `vent:${node.id}`,
+        kind: 'vent',
+        id: node.id,
+        system: 'vent',
+        color: colors.vent,
+        points: trunkTap
+          ? [{ x: node.x, y: node.y, z: node.h }, { ...trunkTap.point, z: routeHeight }]
+          : routeWithEndpoints(
+            node.waypoints,
+            { x: node.x, y: node.y, z: node.h },
+            { x: shaft.x, y: shaft.y, z: routeHeight },
+            router,
+          ),
+        ...(trunkTap ? { tap: trunkTap.point } : {}),
+      });
+    }
+    for (const trunk of floor.trunks) {
+      if (trunk.waypoints.length < 2 || (!trunk.manual && trunk.members.length < 2)) continue;
+      result.push({
+        key: `trunk:${trunk.id}`,
+        kind: 'trunk',
+        id: trunk.id,
+        system: trunk.system === 'vent' ? 'vent' : trunk.system === 'water' || trunk.system === 'drain' ? 'water' : 'elec',
+        color: trunk.system === 'water' ? colors.water : trunk.system === 'vent' ? colors.vent : colors.route,
+        points: trunk.waypoints.map(point => ({ ...point, z: 0 })),
+      });
+    }
+    return result;
+  }, [floor, routeHeight, router, tool]);
+  const geometry = useMemo(() => {
+    const points = [
+      ...floor.walls.flatMap(wall => wallPolygon(wall)),
+      ...floor.items.flatMap(item => rectPolygon(item)),
+      ...floor.nodes.map(node => ({ x: node.x, y: node.y })),
+      ...floor.waterNodes.map(node => ({ x: node.x, y: node.y })),
+      ...floor.ventNodes.map(node => ({ x: node.x, y: node.y })),
+      ...floor.shafts.map(shaft => ({ x: shaft.x, y: shaft.y })),
+    ];
+    if (!points.length) return { x: -1, y: -1, w: 12, h: 9 };
+    const x = Math.min(...points.map(point => point.x));
+    const y = Math.min(...points.map(point => point.y));
+    return {
+      x: x - 0.8,
+      y: y - 0.8,
+      w: Math.max(...points.map(point => point.x)) - x + 1.6,
+      h: Math.max(...points.map(point => point.y)) - y + 1.6,
+    };
+  }, [floor]);
+  const view = {
+    x: (camera.x ?? geometry.x + geometry.w / 2) - geometry.w / camera.zoom / 2,
+    y: (camera.y ?? geometry.y + geometry.h / 2) - geometry.h / camera.zoom / 2,
+    w: geometry.w / camera.zoom,
+    h: geometry.h / camera.zoom,
+  };
+  const selectedWall = selected?.kind === 'wall' ? floor.walls.find(wall => wall.id === selected.id) : null;
+  const selectedItem = selected?.kind === 'item' ? floor.items.find(item => item.id === selected.id) : null;
+  const selectedNode = selected?.kind === 'node' ? floor.nodes.find(node => node.id === selected.id) : null;
+  const selectedWaterNode = selected?.kind === 'water' ? floor.waterNodes.find(node => node.id === selected.id) : null;
+  const selectedVentNode = selected?.kind === 'vent' ? floor.ventNodes.find(node => node.id === selected.id) : null;
+  const selectedShaft = selected?.kind === 'shaft' ? floor.shafts.find(shaft => shaft.id === selected.id) : null;
+  const selectedTrunk = selected?.kind === 'trunk' ? floor.trunks.find(trunk => trunk.id === selected.id) : null;
+  const trunkMemberSelection = selectedTrunk?.id === trunkMemberSelectionState.trunkId
+    ? trunkMemberSelectionState.memberId
+    : '';
+  const attachedMemberIds = new Set(floor.trunks
+    .filter(trunk => trunk.system === selectedTrunk?.system)
+    .flatMap(trunk => trunk.members));
+  const availableTrunkMembers = !selectedTrunk ? [] : selectedTrunk.system === 'elec'
+    ? floor.nodes.filter(node => node.kind !== 'panel' && !attachedMemberIds.has(node.id))
+      .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
+    : selectedTrunk.system === 'water'
+      ? floor.waterNodes.filter(node => (node.cold || node.hot) && !attachedMemberIds.has(node.id))
+        .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
+      : selectedTrunk.system === 'drain'
+        ? floor.waterNodes.filter(node => node.drainDia > 0 && !attachedMemberIds.has(node.id))
+          .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
+        : floor.ventNodes.filter(node => node.type !== 'supply' && node.shaftId && !attachedMemberIds.has(node.id))
+          .map(node => ({ id: node.id, label: trunkMemberName(node.id) }));
+
+  function updateRoute(route: RoutePath, points: RoutePoint[]) {
+    onChange(current => {
+      if (route.kind === 'link') {
+        return {
+          ...current,
+          links: current.links.map(link => link.id === route.id
+            ? { ...link, waypoints: points.slice(1, -1).map(({ x, y }) => ({ x, y })) }
+            : link),
+        };
+      }
+      if (route.kind === 'water') {
+        return {
+          ...current,
+          waterNodes: current.waterNodes.map(node => node.id === route.id
+            ? { ...node, waypoints: points.map(({ x, y }) => ({ x, y })) }
+            : node),
+        };
+      }
+      if (route.kind === 'drain') {
+        return {
+          ...current,
+          waterNodes: current.waterNodes.map(node => node.id === route.id
+            ? { ...node, drainWaypoints: points }
+            : node),
+        };
+      }
+      if (route.kind === 'trunk') {
+        return {
+          ...current,
+          trunks: current.trunks.map(trunk => trunk.id === route.id
+            ? { ...trunk, waypoints: points.map(({ x, y }) => ({ x, y })), manual: true }
+            : trunk),
+        };
+      }
+      return {
+        ...current,
+        ventNodes: current.ventNodes.map(node => node.id === route.id ? { ...node, waypoints: points } : node),
+      };
+    });
+  }
+
+  function pointerDown(event: React.PointerEvent<SVGSVGElement>) {
+    if (event.button === 2) return;
+    const svg = svgRef.current;
+    if (!svg) return;
+    event.currentTarget.focus({ preventScroll: true });
+    svg.setPointerCapture(event.pointerId);
+    const point = getWorldPoint(svg, event.clientX, event.clientY);
+    if (spaceRef.current || event.button === 1) {
+      gestureRef.current = {
+        kind: 'pan',
+        x: event.clientX,
+        y: event.clientY,
+        centerX: camera.x ?? geometry.x + geometry.w / 2,
+        centerY: camera.y ?? geometry.y + geometry.h / 2,
+      };
+      return;
+    }
+    if (tool === 'place' && placement) {
+      const result = placeCatalogEntry(
+        floor,
+        circuits,
+        placement,
+        { x: snap(point.x), y: snap(point.y) },
+        placementRotation,
+      );
+      if (result.error) {
+        setPlacementMessage(result.error);
+        return;
+      }
+      setPlacementMessage('');
+      onChange(() => result.floor);
+      onSelect(result.selection);
+      if (!event.shiftKey) onCancelPlacement();
+      return;
+    }
+    if (tool === 'wall') {
+      const start = { x: snap(point.x, 0.1), y: snap(point.y, 0.1) };
+      gestureRef.current = { kind: 'draw-wall', start, end: start };
+      setDrawingPreview({ start, end: start });
+      onSelect(null);
+      return;
+    }
+    if (tool === 'trunk') {
+      const routeElement = (event.target as Element).closest<SVGElement>('[data-route-key]');
+      const route = routePaths.find(candidate => candidate.key === routeElement?.dataset.routeKey);
+      onSelect(route?.kind === 'trunk' ? { kind: 'trunk', id: route.id } : null);
+      return;
+    }
+    const target = (event.target as Element).closest<SVGElement>('[data-kind][data-id]');
+    if (tool === 'route') {
+      const routeElement = (event.target as Element).closest<SVGElement>('[data-route-key]');
+      const route = routePaths.find(candidate => candidate.key === routeElement?.dataset.routeKey);
+      if (route) {
+        const routeIndex = routeElement?.dataset.routeIndex;
+        if (routeIndex !== undefined) {
+          gestureRef.current = {
+            kind: 'move-route-vertex',
+            route,
+            index: Number(routeIndex),
+            points: route.points.map(value => ({ ...value })),
+          };
+          return;
+        }
+        const segment = closestSegment(route.points, point);
+        if (!segment) return;
+        const prepared = prepareRouteSegment(route.points, segment.index, segment.horizontal);
+        gestureRef.current = {
+          kind: 'move-route-segment',
+          route,
+          index: prepared.index,
+          horizontal: segment.horizontal,
+          startAxis: segment.horizontal
+            ? prepared.points[prepared.index].y
+            : prepared.points[prepared.index].x,
+          points: prepared.points,
+        };
+        return;
+      }
+      const nearest = routePaths
+        .map(candidate => ({ route: candidate, segment: closestSegment(candidate.points, point) }))
+        .filter((entry): entry is { route: RoutePath; segment: NonNullable<typeof entry.segment> } =>
+          entry.segment !== null && entry.segment.distance <= 0.34)
+        .sort((a, b) => a.segment.distance - b.segment.distance)[0];
+      if (nearest) {
+        updateRoute(nearest.route, insertRoutePoint(
+          nearest.route.points,
+          nearest.segment.index,
+          { x: snap(point.x), y: snap(point.y) },
+        ));
+      }
+      onSelect(null);
+      return;
+    }
+    if (!target) {
+      onSelect(null);
+      return;
+    }
+    const kind = target.dataset.kind;
+    const id = target.dataset.id;
+    if (!kind || !id) return;
+    onSelect({ kind: kind as NonNullable<Selection>['kind'], id });
+    if (kind === 'item') {
+      const item = floor.items.find(candidate => candidate.id === id);
+      if (item && !item.locked) {
+        setPlacementMessage('');
+        gestureRef.current = { kind: 'move-item', id, start: point, origin: { x: item.x, y: item.y } };
+      }
+    } else if (kind === 'node') {
+      const node = floor.nodes.find(candidate => candidate.id === id);
+      if (node) gestureRef.current = { kind: 'move-node', id, start: point, origin: { x: node.x, y: node.y } };
+    } else if (kind === 'water') {
+      const node = floor.waterNodes.find(candidate => candidate.id === id);
+      if (node) gestureRef.current = { kind: 'move-water', id, start: point, origin: { x: node.x, y: node.y } };
+    } else if (kind === 'vent') {
+      const node = floor.ventNodes.find(candidate => candidate.id === id);
+      if (node) gestureRef.current = { kind: 'move-vent', id, start: point, origin: { x: node.x, y: node.y } };
+    } else if (kind === 'shaft') {
+      const shaft = floor.shafts.find(candidate => candidate.id === id);
+      if (shaft) gestureRef.current = { kind: 'move-shaft', id, start: point, origin: { x: shaft.x, y: shaft.y } };
+    }
+  }
+
+  function pointerMove(event: React.PointerEvent<SVGSVGElement>) {
+    const gesture = gestureRef.current;
+    if (!gesture) return;
+    if (gesture.kind === 'pan') {
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setCamera(current => ({
+        ...current,
+        x: gesture.centerX - ((event.clientX - gesture.x) / rect.width) * view.w,
+        y: gesture.centerY - ((event.clientY - gesture.y) / rect.height) * view.h,
+      }));
+      return;
+    }
+    const svg = svgRef.current;
+    if (!svg) return;
+    const point = getWorldPoint(svg, event.clientX, event.clientY);
+    if (gesture.kind === 'draw-wall') {
+      const dx = point.x - gesture.start.x;
+      const dy = point.y - gesture.start.y;
+      const end = Math.abs(dx) >= Math.abs(dy)
+        ? { x: snap(point.x, 0.1), y: gesture.start.y }
+        : { x: gesture.start.x, y: snap(point.y, 0.1) };
+      gestureRef.current = { ...gesture, end };
+      setDrawingPreview({ start: gesture.start, end });
+      return;
+    }
+    if (gesture.kind === 'move-route-vertex') {
+      updateRoute(gesture.route, moveRouteVertex(gesture.points, gesture.index, {
+        x: snap(point.x),
+        y: snap(point.y),
+      }));
+      return;
+    }
+    if (gesture.kind === 'move-route-segment') {
+      const coordinate = snap(gesture.horizontal ? point.y : point.x);
+      const delta = coordinate - snap(gesture.startAxis);
+      updateRoute(
+        gesture.route,
+        moveRouteSegment(gesture.points, gesture.index, gesture.horizontal, delta),
+      );
+      return;
+    }
+    const x = snap(gesture.origin.x + point.x - gesture.start.x);
+    const y = snap(gesture.origin.y + point.y - gesture.start.y);
+    if (gesture.kind === 'move-item') {
+      const item = floor.items.find(candidate => candidate.id === gesture.id);
+      if (!item) return;
+      const result = resolveItemMove(floor, item, { x, y });
+      setPlacementMessage(result.ok ? '' : 'Перемещение заблокировано: столкновение со стеной или предметом');
+      if (result.ok) {
+        const dx = result.x - item.x;
+        const dy = result.y - item.y;
+        onChange(current => ({
+          ...current,
+          items: current.items.map(candidate => candidate.id === gesture.id ? { ...candidate, x: result.x, y: result.y, rot: result.rot } : candidate),
+          waterNodes: current.waterNodes.map(node => node.itemId === gesture.id
+            ? {
+              ...node,
+              x: node.x + dx,
+              y: node.y + dy,
+              waypoints: node.waypoints?.map((point, index) => index === 0
+                ? { ...point, x: point.x + dx, y: point.y + dy }
+                : point),
+              drainWaypoints: node.drainWaypoints?.map((point, index) => index === 0
+                ? { ...point, x: point.x + dx, y: point.y + dy }
+                : point),
+            }
+            : node),
+        }));
+      }
+    } else if (gesture.kind === 'move-node') {
+      onChange(current => ({
+        ...current,
+        nodes: current.nodes.map(node => node.id === gesture.id ? { ...node, x, y } : node),
+      }));
+    } else if (gesture.kind === 'move-water') {
+      onChange(current => ({
+        ...current,
+        waterNodes: current.waterNodes.map(node => node.id === gesture.id ? {
+          ...node,
+          x,
+          y,
+          waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
+          drainWaypoints: node.drainWaypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
+        } : node),
+      }));
+    } else if (gesture.kind === 'move-vent') {
+      onChange(current => ({
+        ...current,
+        ventNodes: current.ventNodes.map(node => node.id === gesture.id ? {
+          ...node,
+          x,
+          y,
+          waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
+        } : node),
+      }));
+    } else {
+      onChange(current => ({
+        ...current,
+        shafts: current.shafts.map(shaft => shaft.id === gesture.id ? { ...shaft, x, y } : shaft),
+        ventNodes: current.ventNodes.map(node => node.shaftId === gesture.id && node.waypoints?.length
+          ? {
+            ...node,
+            waypoints: node.waypoints.map((point, index) => index === node.waypoints!.length - 1
+              ? { ...point, x, y }
+              : point),
+          }
+          : node),
+      }));
+    }
+  }
+
+  function pointerUp(event: React.PointerEvent<SVGSVGElement>) {
+    const gesture = gestureRef.current;
+    gestureRef.current = null;
+    setDrawingPreview(null);
+    if (!gesture) return;
+    if (gesture.kind === 'move-item') {
+      const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
+      const x = snap(gesture.origin.x + point.x - gesture.start.x);
+      const y = snap(gesture.origin.y + point.y - gesture.start.y);
+      const item = floor.items.find(candidate => candidate.id === gesture.id);
+      if (!item) return;
+      const result = resolveItemMove(floor, item, { x, y });
+      if (!result.ok) {
+        setPlacementMessage('Перемещение заблокировано: столкновение со стеной или предметом');
+        return;
+      }
+      const host = result.surfaceId ? floor.items.find(candidate => candidate.id === result.surfaceId) : undefined;
+      const ownHeight = Math.max(0.01, item.z1 - item.z0);
+      const updated: Item = {
+        ...item,
+        x: result.x,
+        y: result.y,
+        rot: result.rot,
+        z0: host?.z1 ?? (item.hostId ? 0 : item.z0),
+        z1: host ? host.z1 + ownHeight : item.hostId ? ownHeight : item.z1,
+        hostId: host?.id,
+      };
+      setPlacementMessage('');
+      onChange(current => ({
+        ...current,
+        items: current.items.map(candidate => candidate.id === gesture.id ? updated : candidate),
+        waterNodes: current.waterNodes.map(node => {
+          if (node.itemId !== gesture.id) return node;
+          const dx = result.x - item.x;
+          const dy = result.y - item.y;
+          return {
+            ...node,
+            x: node.x + dx,
+            y: node.y + dy,
+            waypoints: node.waypoints?.map((point, index) => index === 0
+              ? { ...point, x: point.x + dx, y: point.y + dy }
+              : point),
+            drainWaypoints: node.drainWaypoints?.map((point, index) => index === 0
+              ? { ...point, x: point.x + dx, y: point.y + dy }
+              : point),
+          };
+        }),
+      }));
+      return;
+    }
+    if (gesture.kind !== 'draw-wall') return;
+    const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
+    const dx = point.x - gesture.start.x;
+    const dy = point.y - gesture.start.y;
+    const end = Math.abs(dx) >= Math.abs(dy)
+      ? { x: snap(point.x, 0.1), y: gesture.start.y }
+      : { x: gesture.start.x, y: snap(point.y, 0.1) };
+    if (Math.hypot(end.x - gesture.start.x, end.y - gesture.start.y) < 0.1) return;
+    const wall: Wall = {
+      id: `wall-${crypto.randomUUID()}`,
+      a: gesture.start,
+      b: end,
+      thickness: 0.12,
+      kind: 'part',
+      height: 2.7,
+    };
+    onChange(current => ({ ...current, walls: [...current.walls, wall] }));
+    onSelect({ kind: 'wall', id: wall.id });
+  }
+
+  function deleteSelected() {
+    if (!selected) return;
+    if (selected.kind === 'item') onChange(current => ({
+      ...current,
+      items: current.items.filter(item => item.id !== selected.id),
+      waterNodes: current.waterNodes.filter(node => node.itemId !== selected.id),
+    }));
+    if (selected.kind === 'node') onChange(current => ({ ...current, nodes: current.nodes.filter(node => node.id !== selected.id) }));
+    if (selected.kind === 'water') onChange(current => ({ ...current, waterNodes: current.waterNodes.filter(node => node.id !== selected.id) }));
+    if (selected.kind === 'vent') onChange(current => ({ ...current, ventNodes: current.ventNodes.filter(node => node.id !== selected.id) }));
+    if (selected.kind === 'shaft') onChange(current => ({
+      ...current,
+      shafts: current.shafts.filter(shaft => shaft.id !== selected.id),
+      ventNodes: current.ventNodes.map(node => node.shaftId === selected.id ? { ...node, shaftId: null } : node),
+    }));
+    if (selected.kind === 'wall') onChange(current => ({
+      ...current,
+      walls: current.walls.filter(wall => wall.id !== selected.id),
+      openings: current.openings.filter(opening => opening.wallId !== selected.id),
+    }));
+    if (selected.kind === 'trunk') onChange(current => {
+      const trunks = current.trunks.filter(trunk => trunk.id !== selected.id);
+      const trunkIds = new Set(trunks.map(trunk => trunk.id));
+      return {
+        ...current,
+        trunks: trunks.map(trunk => trunk.parentId && !trunkIds.has(trunk.parentId)
+          ? { ...trunk, parentId: undefined }
+          : trunk),
+      };
+    });
+    onSelect(null);
+  }
+
+  function detachMemberFromTrunk(memberId: string) {
+    const trunkRemains = Boolean(selectedTrunk && (
+      selectedTrunk.manual ||
+      selectedTrunk.members.filter(id => id !== memberId).length >= 2
+    ));
+    onChange(current => detachTrunkMember(current, memberId));
+    if (!trunkRemains) onSelect(null);
+  }
+
+  function setTrunkLevel(value: string) {
+    if (!selectedTrunk) return;
+    const level = value === 'floor' || value === 'wall' || value === 'ceil' ? value : Number(value);
+    if (typeof level === 'number' && !Number.isFinite(level)) return;
+    onChange(current => ({
+      ...current,
+      trunks: current.trunks.map(trunk => trunk.id === selectedTrunk.id
+        ? { ...trunk, level, manual: true }
+        : trunk),
+    }));
+  }
+
+  function addTrunkMember() {
+    if (!selectedTrunk || !availableTrunkMembers.some(member => member.id === trunkMemberSelection)) return;
+    const trunkId = selectedTrunk.id;
+    const memberId = trunkMemberSelection;
+    onChange(current => ({
+      ...current,
+      trunks: current.trunks.map(trunk => trunk.id === trunkId && !trunk.members.includes(memberId)
+        ? { ...trunk, members: [...trunk.members, memberId], manual: true }
+        : trunk),
+    }));
+    setTrunkMemberSelectionState({ trunkId: selectedTrunk.id, memberId: '' });
+  }
+
+  function trunkMemberName(id: string) {
+    const node = floor.nodes.find(candidate => candidate.id === id);
+    if (node) return node.label || node.note || node.kind;
+    const waterNode = floor.waterNodes.find(candidate => candidate.id === id);
+    if (waterNode) return waterNode.note || waterNode.type;
+    const ventNode = floor.ventNodes.find(candidate => candidate.id === id);
+    return ventNode ? ventNode.note || ventNode.type : id;
+  }
+
+  return (
+    <div className="plan-editor">
+      <div className="plan-toolbar">
+        <div><strong>ПЛАН ЭТАЖА</strong><span>{floor.name} · размеры в метрах</span></div>
+        <div className="plan-actions">
+          <button type="button" aria-label="Уменьшить масштаб" onClick={() => setCamera(value => ({ ...value, zoom: Math.max(0.35, value.zoom / 1.2) }))}>−</button>
+          <span>{Math.round(camera.zoom * 100)}%</span>
+          <button type="button" aria-label="Увеличить масштаб" onClick={() => setCamera(value => ({ ...value, zoom: Math.min(5, value.zoom * 1.2) }))}>+</button>
+          <button type="button" onClick={() => setCamera({ x: null, y: null, zoom: 1 })}>Вписать</button>
+        </div>
+      </div>
+
+      <svg
+        ref={svgRef}
+        className={`plan-canvas ${tool === 'wall' ? 'drawing-wall' : ''}${tool === 'place' ? ' placing-object' : ''}`}
+        viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+        onPointerDown={pointerDown}
+        onPointerMove={pointerMove}
+        onPointerUp={pointerUp}
+        onPointerCancel={() => {
+          gestureRef.current = null;
+          setDrawingPreview(null);
+        }}
+        onBlur={() => { spaceRef.current = false; }}
+        onContextMenu={event => event.preventDefault()}
+        onKeyDown={event => {
+          if (event.code === 'Space') { spaceRef.current = true; event.preventDefault(); }
+          if (tool === 'place' && (event.key === 'Escape' || event.key === 'Esc')) {
+            onCancelPlacement();
+            return;
+          }
+          if (tool === 'place' && (event.key === 'q' || event.key === 'Q')) {
+            if (placement) setPlacementRotationState(current => ({
+              entryId: placement.id,
+              degrees: (current.entryId === placement.id ? current.degrees : 0) - 15,
+            }));
+            event.preventDefault();
+          }
+          if (tool === 'place' && (event.key === 'e' || event.key === 'E')) {
+            if (placement) setPlacementRotationState(current => ({
+              entryId: placement.id,
+              degrees: (current.entryId === placement.id ? current.degrees : 0) + 15,
+            }));
+            event.preventDefault();
+          }
+          if (event.key === 'Delete' || event.key === 'Backspace') deleteSelected();
+          if ((event.key === 'q' || event.key === 'Q') && selectedItem) {
+            onChange(current => ({ ...current, items: current.items.map(item => item.id === selectedItem.id ? { ...item, rot: item.rot - 15 } : item) }));
+          }
+          if ((event.key === 'e' || event.key === 'E') && selectedItem) {
+            onChange(current => ({ ...current, items: current.items.map(item => item.id === selectedItem.id ? { ...item, rot: item.rot + 15 } : item) }));
+          }
+        }}
+        onKeyUp={event => { if (event.code === 'Space') spaceRef.current = false; }}
+        tabIndex={0}
+        aria-label="Редактор плана этажа"
+      >
+        <defs>
+          <pattern id="grid-small" width="0.1" height="0.1" patternUnits="userSpaceOnUse">
+            <path d="M .1 0 H 0 V .1" fill="none" stroke={colors.grid} strokeWidth="0.006" />
+          </pattern>
+          <pattern id="grid-large" width="1" height="1" patternUnits="userSpaceOnUse">
+            <path d="M 1 0 H 0 V 1" fill="none" stroke={colors.gridMajor} strokeWidth="0.012" />
+          </pattern>
+        </defs>
+        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="#0b121e" />
+        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-small)" />
+        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-large)" />
+
+        {rooms.map(room => (
+          <g key={room.id} data-kind="room" data-id={room.id}>
+            <rect x={room.bbox.x} y={room.bbox.y} width={room.bbox.w} height={room.bbox.h} fill={colors.room} />
+            <text x={room.centroid.x} y={room.centroid.y - 0.04} className="plan-room-name" textAnchor="middle">{room.name}</text>
+            <text x={room.centroid.x} y={room.centroid.y + 0.15} className="plan-room-area" textAnchor="middle">{room.area.toFixed(1)} м²</text>
+          </g>
+        ))}
+
+        {floor.walls.map(wall => {
+          const isSelected = selected?.kind === 'wall' && selected.id === wall.id;
+          const frame = wallFrame(wall);
+          const mid = { x: (wall.a.x + wall.b.x) / 2 + frame.nx * (wall.thickness / 2 + 0.12), y: (wall.a.y + wall.b.y) / 2 + frame.ny * (wall.thickness / 2 + 0.12) };
+          return (
+            <g key={wall.id} data-kind="wall" data-id={wall.id}>
+              <polygon points={polygonPoints(wallPolygon(wall))} fill={wall.kind === 'ext' ? colors.exterior : colors.wall} className={isSelected ? 'selected-wall' : ''} />
+              <text x={mid.x} y={mid.y} className="plan-dimension" textAnchor="middle">{frame.length.toFixed(2)}</text>
+            </g>
+          );
+        })}
+
+        {floor.openings.map(opening => {
+          const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
+          if (!wall) return null;
+          const frame = wallFrame(wall);
+          const center = openingCenter(wall, opening);
+          const start = { x: center.x - frame.ux * opening.width / 2, y: center.y - frame.uy * opening.width / 2 };
+          const end = { x: center.x + frame.ux * opening.width / 2, y: center.y + frame.uy * opening.width / 2 };
+          const isSelected = selected?.kind === 'opening' && selected.id === opening.id;
+          return (
+            <g key={opening.id} data-kind="opening" data-id={opening.id}>
+              <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors.opening} strokeWidth={wall.thickness + 0.035} />
+              {opening.type === 'window'
+                ? <line x1={start.x + frame.nx * 0.045} y1={start.y + frame.ny * 0.045} x2={end.x + frame.nx * 0.045} y2={end.y + frame.ny * 0.045} stroke={colors.glass} strokeWidth="0.035" />
+                : <path d={`M ${start.x} ${start.y} L ${start.x + frame.nx * opening.width} ${start.y + frame.ny * opening.width}`} fill="none" stroke={isSelected ? colors.itemSelected : '#a9b5c5'} strokeWidth="0.018" />}
+              <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="transparent" strokeWidth="0.14" />
+            </g>
+          );
+        })}
+
+        {routePaths.map(route => route.points.length < 2 ? null : (
+          <g key={route.key} data-system={route.system}>
+            <path
+              data-route-key={route.key}
+              d={routePathData(route.points, routeFillet)}
+              fill="none"
+              stroke={route.color}
+              strokeWidth={tool === 'route' || tool === 'trunk' || (route.kind === 'trunk' && selectedTrunk?.id === route.id) ? '0.075' : '0.035'}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={route.kind === 'trunk' && selectedTrunk?.id === route.id ? 1 : undefined}
+            />
+            {route.tap && (
+              <circle
+                cx={route.tap.x}
+                cy={route.tap.y}
+                r="0.055"
+                fill="#0b121e"
+                stroke={route.color}
+                strokeWidth="0.025"
+                pointerEvents="none"
+              />
+            )}
+            {tool === 'route' && route.points.slice(1, -1).map((point, index) => (
+              <circle
+                key={`${route.key}-point-${index + 1}`}
+                data-route-key={route.key}
+                data-route-index={index + 1}
+                cx={point.x}
+                cy={point.y}
+                r="0.075"
+                fill="#101825"
+                stroke={route.color}
+                strokeWidth="0.03"
+              />
+            ))}
+          </g>
+        ))}
+
+        {floor.items.map((item: Item) => {
+          const isSelected = selected?.kind === 'item' && selected.id === item.id;
+          const cabinet = item.kind === 'module' ? normalizeCabinetModule(item.module) : null;
+          const fill = cabinet
+            ? cabinet.top && cabinet.tm !== 'none' ? cabinetCounterColors[cabinet.tm] ?? cabinet.bc : cabinet.bc
+            : item.color ?? itemColor(item.kind);
+          const chamfer = cabinet ? Math.max(0, Math.min(0.6, cabinet.sk)) : 0;
+          const cabinetPoints = chamfer > 0
+            ? `0,0 ${item.w},0 ${item.w},${item.h * (1 - chamfer)} ${item.w * (1 - chamfer)},${item.h} 0,${item.h}`
+            : '';
+          return (
+            <g key={item.id} transform={`translate(${item.x} ${item.y})`} data-kind="item" data-id={item.id}>
+              <g transform={`rotate(${item.rot} ${item.w / 2} ${item.h / 2})`}>
+                {cabinet && chamfer > 0
+                  ? <polygon points={cabinetPoints} fill={fill} fillOpacity=".82" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />
+                  : <rect width={item.w} height={item.h} rx="0.035" fill={fill} fillOpacity=".72" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />}
+                {item.w > 0.7 && item.h > 0.35 && <text x={item.w / 2} y={item.h / 2} className="plan-item-label" textAnchor="middle" dominantBaseline="middle">{item.label}</text>}
+              </g>
+            </g>
+          );
+        })}
+
+        {floor.nodes.map(node => {
+          const isSelected = selected?.kind === 'node' && selected.id === node.id;
+          const color = markerColor(node);
+          return (
+            <g key={node.id} data-kind="node" data-id={node.id} data-system="elec">
+              {node.kind === 'panel' || node.kind === 'jbox'
+                ? <rect x={node.x - 0.09} y={node.y - 0.09} width="0.18" height="0.18" rx="0.025" fill="#101825" stroke={isSelected ? colors.itemSelected : color} strokeWidth="0.035" />
+                : <circle cx={node.x} cy={node.y} r="0.075" fill="#101825" stroke={isSelected ? colors.itemSelected : color} strokeWidth="0.03" />}
+              <circle cx={node.x} cy={node.y} r="0.14" fill="transparent" />
+            </g>
+          );
+        })}
+
+        {floor.waterNodes.map((node: WaterNode) => {
+          const isSelected = selected?.kind === 'water' && selected.id === node.id;
+          return (
+            <g key={node.id} data-kind="water" data-id={node.id} data-system="water">
+              <circle cx={node.x} cy={node.y} r="0.11" fill="#101825" stroke={isSelected ? colors.itemSelected : colors.water} strokeWidth="0.035" />
+              <text x={node.x} y={node.y + 0.035} textAnchor="middle" fill={colors.water} fontSize="0.12" pointerEvents="none">В</text>
+            </g>
+          );
+        })}
+        {floor.ventNodes.map((node: VentNode) => {
+          const isSelected = selected?.kind === 'vent' && selected.id === node.id;
+          return (
+            <g key={node.id} data-kind="vent" data-id={node.id} data-system="vent">
+              <circle cx={node.x} cy={node.y} r="0.11" fill="#101825" stroke={isSelected ? colors.itemSelected : colors.vent} strokeWidth="0.035" />
+              <text x={node.x} y={node.y + 0.035} textAnchor="middle" fill={colors.vent} fontSize="0.12" pointerEvents="none">О</text>
+            </g>
+          );
+        })}
+        {floor.shafts.map((shaft: Shaft) => {
+          const isSelected = selected?.kind === 'shaft' && selected.id === shaft.id;
+          return (
+            <g key={shaft.id} data-kind="shaft" data-id={shaft.id} data-system="vent">
+              <rect x={shaft.x - 0.1} y={shaft.y - 0.1} width="0.2" height="0.2" fill="#101825" stroke={isSelected ? colors.itemSelected : colors.shaft} strokeWidth="0.035" />
+            </g>
+          );
+        })}
+
+        {drawingPreview && (
+          <line x1={drawingPreview.start.x} y1={drawingPreview.start.y} x2={drawingPreview.end.x} y2={drawingPreview.end.y} stroke={colors.itemSelected} strokeWidth="0.06" strokeDasharray=".12 .08" />
+        )}
+      </svg>
+
+      <div className="plan-footer">
+        <span>{tool === 'place' && placement
+          ? `Размещение: ${placement.label} · Q/E — поворот · Shift — серия · Esc — отмена`
+          : tool === 'wall'
+          ? 'Зажмите и протяните, чтобы начертить ортогональную стену'
+          : tool === 'trunk'
+            ? 'Кликните по магистрали, чтобы изменить уровень и состав'
+          : tool === 'route'
+            ? 'Тяните участок или колено · клик рядом с трассой добавляет колено'
+            : 'Пробел + перетаскивание — панорама · колесо — масштаб'}</span>
+        {placementMessage && <span role="status">{placementMessage}</span>}
+        {selected && <button type="button" onClick={deleteSelected}>Удалить выбранное</button>}
+        {selectedItem && (
+          <button type="button" disabled={librarySaved} onClick={() => onSaveToLibrary(selectedItem)}>
+            {librarySaved ? 'В библиотеке проекта' : 'Сохранить в мою библиотеку'}
+          </button>
+        )}
+        {selectedItem && <span>{selectedItem.label} · {selectedItem.w.toFixed(2)} × {selectedItem.h.toFixed(2)} м · Q/E — поворот</span>}
+        {selectedNode && <span>{selectedNode.label} · h={selectedNode.h.toFixed(2)} м</span>}
+        {selectedWaterNode && <span>{selectedWaterNode.note || selectedWaterNode.type} · h={selectedWaterNode.h.toFixed(2)} м</span>}
+        {selectedVentNode && <span>{selectedVentNode.note || selectedVentNode.type} · h={selectedVentNode.h.toFixed(2)} м</span>}
+        {selectedShaft && <span>{selectedShaft.label} · Ø{selectedShaft.area.toFixed(3)} м²</span>}
+        {selectedWall && <span>{wallFrame(selectedWall).length.toFixed(2)} м · {selectedWall.kind}</span>}
+        {selectedTrunk && (
+          <div className="selected-trunk-tools">
+            <label>
+              Уровень магистрали
+              <select aria-label="Уровень магистрали" value={selectedTrunk.level} onChange={event => setTrunkLevel(event.target.value)}>
+                {typeof selectedTrunk.level === 'number' && <option value={selectedTrunk.level}>Отметка {selectedTrunk.level} м</option>}
+                <option value="ceil">За потолком</option>
+                <option value="wall">По стене</option>
+                <option value="floor">В стяжке</option>
+              </select>
+            </label>
+            <div className="selected-trunk-members">
+              <strong>Состав · {selectedTrunk.members.length}</strong>
+              {selectedTrunk.members.length
+                ? selectedTrunk.members.map(memberId => (
+                  <div key={memberId}>
+                    <span>{trunkMemberName(memberId)}</span>
+                    <button type="button" onClick={() => detachMemberFromTrunk(memberId)}>Отсоединить</button>
+                  </div>
+                ))
+                : <span>Участники не заданы</span>}
+            </div>
+            <div className="selected-trunk-add-member">
+              <label>
+                Добавить участника
+                <select
+                  aria-label="Добавить участника магистрали"
+                  value={trunkMemberSelection}
+                  onChange={event => setTrunkMemberSelectionState({ trunkId: selectedTrunk.id, memberId: event.target.value })}
+                  disabled={!availableTrunkMembers.length}
+                >
+                  <option value="">{availableTrunkMembers.length ? 'Выберите узел' : 'Нет свободных узлов'}</option>
+                  {availableTrunkMembers.map(member => <option key={member.id} value={member.id}>{member.label}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={addTrunkMember} disabled={!trunkMemberSelection}>Добавить</button>
+            </div>
+          </div>
+        )}
+        <button type="button" onClick={() => onPrintSheet('elec')}>Лист ЭМ · PDF</button>
+        <button type="button" onClick={() => onPrintSheet('water')}>Лист ВК · PDF</button>
+        <button type="button" onClick={() => onPrintSheet('vent')}>Лист ОВ · PDF</button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { resolveItemMove } from './placement';
+import type { Floor, Item, Wall } from './types';
+
+const wall: Wall = {
+  id: 'wall', a: { x: 0, y: 0 }, b: { x: 0, y: 4 }, thickness: 0.12, kind: 'int', height: 2.7,
+};
+
+const item = (id: string, values: Partial<Item> = {}): Item => ({
+  id, kind: 'sofa', x: 1, y: 1, w: 1, h: 0.6, rot: 0, z0: 0, z1: 0.85, label: id, watt: 0, ...values,
+});
+
+const floor = (walls: Wall[], items: Item[] = []): Pick<Floor, 'walls' | 'items'> => ({ walls, items });
+
+describe('placement physics', () => {
+  it('rejects wall intersections and preserves the last valid position', () => {
+    const sofa = item('sofa', { y: 0.7 });
+    const crossWall: Wall = {
+      id: 'cross-wall', a: { x: 0, y: 1.5 }, b: { x: 4, y: 1.5 }, thickness: 0.12, kind: 'int', height: 2.7,
+    };
+    const result = resolveItemMove(floor([wall, crossWall], [sofa]), sofa, { x: -0.3, y: 1.2 }, { magnet: false });
+
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ x: 1, y: 0.7, rot: 0 });
+  });
+
+  it('snaps furniture to a nearby wall with the source wall alignment behavior', () => {
+    const sofa = item('sofa', { w: 0.6, h: 1.2 });
+    const result = resolveItemMove(floor([wall], [sofa]), sofa, { x: 0.04, y: 1.4 });
+
+    expect(result.ok).toBe(true);
+    expect(result.magnet).toBe(true);
+    expect(result.rot).toBe(180);
+    expect(result.x).toBeCloseTo(0.06);
+  });
+
+  it('ignores vertically separated items but blocks overlapping items', () => {
+    const sofa = item('sofa');
+    const mounted = item('mounted', { kind: 'mw', x: 2, z0: 1.15, z1: 1.5 });
+    const sameLevel = item('other', { x: 2 });
+    const raised = resolveItemMove(floor([], [sofa, mounted]), sofa, { x: 2, y: 1 }, { magnet: false });
+    const overlapping = resolveItemMove(floor([], [sofa, sameLevel]), sofa, { x: 2, y: 1 }, { magnet: false });
+
+    expect(raised.ok).toBe(true);
+    expect(overlapping.ok).toBe(false);
+  });
+
+  it('returns the supporting item for equipment placed on a surface', () => {
+    const counter = item('counter', { kind: 'counter', x: 2, y: 2, w: 1.2, h: 0.6, z1: 0.86 });
+    const coffee = item('coffee', { kind: 'coffee', z0: 0.92, z1: 1.27, w: 0.3, h: 0.3 });
+    const result = resolveItemMove(floor([], [counter, coffee]), coffee, { x: 2.3, y: 2.1 }, { magnet: false });
+
+    expect(result).toMatchObject({ ok: true, surfaceId: 'counter' });
+  });
+});

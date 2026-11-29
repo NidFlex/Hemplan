@@ -1,0 +1,143 @@
+import { polygonsIntersect, rectPolygon, wallPolygon } from './geometry';
+import type { Floor, Item, Pt } from './types';
+
+const wallMountedKinds = new Set(['ac', 'panel', 'towel', 'hood', 'screen', 'shelf']);
+const flatKinds = new Set(['rug']);
+const surfaceMountedKinds = new Set(['coffee', 'mw', 'tvset', 'soundbar', 'ust', 'alice', 'router', 'lamp', 'plant', 'charger', 'cooktop', 'oven', 'sink']);
+const surfaceKinds = new Set(['counter', 'desk', 'console', 'commode', 'night', 'podium', 'shelf', 'bed', 'module']);
+
+export type PlacementOptions = {
+  magnetDistance: number;
+  wallGap: number;
+  magnet: boolean;
+  alignToWall: boolean;
+};
+
+export const defaultPlacementOptions: PlacementOptions = {
+  magnetDistance: 0.08,
+  wallGap: 0,
+  magnet: true,
+  alignToWall: true,
+};
+
+export type ItemPlacement = {
+  x: number;
+  y: number;
+  rot: number;
+  ok: boolean;
+  magnet: boolean;
+  surfaceId?: string;
+};
+
+function collidesWithWall(floor: Pick<Floor, 'walls'>, item: Item, x: number, y: number, rot: number) {
+  if (wallMountedKinds.has(item.kind)) return false;
+  const polygon = rectPolygon({ ...item, x, y, rot });
+  return floor.walls.some(wall => polygonsIntersect(polygon, wallPolygon(wall)));
+}
+
+function collidesWithItem(floor: Pick<Floor, 'items'>, item: Item, x: number, y: number, rot: number) {
+  if (flatKinds.has(item.kind)) return false;
+  const polygon = rectPolygon({ ...item, x, y, rot });
+  return floor.items.some(other => {
+    if (other.id === item.id || other.hostId === item.id || item.hostId === other.id || flatKinds.has(other.kind)) return false;
+    if (item.z1 <= other.z0 + 0.01 || other.z1 <= item.z0 + 0.01) return false;
+    return polygonsIntersect(polygon, rectPolygon(other));
+  });
+}
+
+function nearestWall(floor: Pick<Floor, 'walls'>, point: Pt) {
+  let nearest: { wall: Floor['walls'][number]; ux: number; uy: number; nx: number; ny: number; x: number; y: number; t: number; distance: number } | null = null;
+  for (const wall of floor.walls) {
+    const dx = wall.b.x - wall.a.x;
+    const dy = wall.b.y - wall.a.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) continue;
+    const ux = dx / length, uy = dy / length;
+    const rawT = (point.x - wall.a.x) * ux + (point.y - wall.a.y) * uy;
+    const t = Math.max(0, Math.min(length, rawT));
+    const x = wall.a.x + ux * t, y = wall.a.y + uy * t;
+    let distance = Math.hypot(point.x - x, point.y - y);
+    if (rawT < -0.3 || rawT > length + 0.3) distance += 2;
+    if (!nearest || distance < nearest.distance) {
+      nearest = { wall, ux, uy, nx: -uy, ny: ux, x, y, t, distance };
+    }
+  }
+  return nearest;
+}
+
+function magnetPosition(
+  floor: Pick<Floor, 'walls'>,
+  item: Item,
+  x: number,
+  y: number,
+  options: PlacementOptions,
+) {
+  if (!options.magnet) return null;
+  const center = { x: x + item.w / 2, y: y + item.h / 2 };
+  const nearest = nearestWall(floor, center);
+  if (!nearest) return null;
+  const { wall, ux, uy, nx, ny } = nearest;
+  const rawT = (center.x - wall.a.x) * ux + (center.y - wall.a.y) * uy;
+  if (rawT < -Math.min(item.w, item.h) / 2 - 0.05 || rawT > Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y) + Math.min(item.w, item.h) / 2 + 0.05) return null;
+  const dot = (center.x - nearest.x) * nx + (center.y - nearest.y) * ny;
+  const side = dot >= 0 ? 1 : -1;
+  let rot = item.rot;
+  if (options.alignToWall && !wallMountedKinds.has(item.kind)) {
+    rot = Math.atan2(uy, ux) * 180 / Math.PI;
+    if (item.h > item.w) rot += 90;
+  }
+  const angle = rot * Math.PI / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  let halfNormal = Math.abs(item.w / 2 * (cos * nx + sin * ny)) +
+    Math.abs(item.h / 2 * (-sin * nx + cos * ny));
+  if (wallMountedKinds.has(item.kind)) halfNormal = Math.min(item.w, item.h) * 0.25;
+  const gap = Math.abs(dot) - wall.thickness / 2 - halfNormal;
+  if (gap > Math.max(0, options.magnetDistance) || gap < -0.14) return null;
+  const target = wallMountedKinds.has(item.kind)
+    ? wall.thickness / 2 + halfNormal * 0.4
+    : wall.thickness / 2 + halfNormal + options.wallGap;
+  const centerX = nearest.x + nx * side * target;
+  const centerY = nearest.y + ny * side * target;
+  return { x: centerX - item.w / 2, y: centerY - item.h / 2, rot };
+}
+
+function findSurface(floor: Pick<Floor, 'items'>, item: Item, x: number, y: number) {
+  if (!surfaceMountedKinds.has(item.kind)) return undefined;
+  const centerX = x + item.w / 2, centerY = y + item.h / 2;
+  return floor.items
+    .filter(other => other.id !== item.id && surfaceKinds.has(other.kind) && !other.hostId)
+    .filter(other => centerX >= other.x && centerX <= other.x + other.w && centerY >= other.y && centerY <= other.y + other.h)
+    .sort((a, b) => b.z1 - a.z1)[0]?.id;
+}
+
+export function resolveItemMove(
+  floor: Pick<Floor, 'walls' | 'items'>,
+  item: Item,
+  position: Pt,
+  options: Partial<PlacementOptions> = {},
+): ItemPlacement {
+  const settings = { ...defaultPlacementOptions, ...options };
+  const magnet = magnetPosition(floor, item, position.x, position.y, settings);
+  let x = magnet?.x ?? position.x;
+  let y = magnet?.y ?? position.y;
+  let rot = magnet?.rot ?? item.rot;
+
+  if (magnet && collidesWithWall(floor, item, x, y, rot)) {
+    return { x: item.x, y: item.y, rot: item.rot, ok: false, magnet: false };
+  }
+
+  if (collidesWithWall(floor, item, x, y, rot)) {
+    if (!collidesWithWall(floor, item, x, item.y, rot) && !collidesWithItem(floor, item, x, item.y, rot)) {
+      y = item.y;
+    } else if (!collidesWithWall(floor, item, item.x, y, rot) && !collidesWithItem(floor, item, item.x, y, rot)) {
+      x = item.x;
+    } else {
+      return { x: item.x, y: item.y, rot: item.rot, ok: false, magnet: false };
+    }
+  }
+
+  if (collidesWithItem(floor, item, x, y, rot)) {
+    return { x: item.x, y: item.y, rot: item.rot, ok: false, magnet: Boolean(magnet) };
+  }
+  return { x, y, rot, ok: true, magnet: Boolean(magnet), surfaceId: findSurface(floor, item, x, y) };
+}
