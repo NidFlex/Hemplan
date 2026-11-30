@@ -471,3 +471,41 @@
   .saved-project-details { flex: 1; }
   .open-project-button { margin-left: 58px; }
 }
+.catalog-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  padding: 24px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: #080d16cc;
+  backdrop-filter: blur(4px);
+  overflow-y: auto;
+}
+
+.catalog-modal {
+  width: min(720px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  border: 1px solid #293749;
+  border-radius: 12px;
+  background: #0b121e;
+  box-shadow: 0 20px 60px #000a;
+}
+
+.catalog-modal-wide {
+  width: min(980px, 100%);
+}
+
+.catalog-modal .cabinet-constructor,
+.catalog-modal .photo-recognition {
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+}
+
+@media (max-width: 780px) {
+  .catalog-modal-backdrop { padding: 12px; }
+  .catalog-modal, .catalog-modal-wide { width: 100%; }
+}
