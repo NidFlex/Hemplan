@@ -954,6 +954,7 @@ export default function Plan2D({
         }}
         onBlur={() => { spaceRef.current = false; }}
         onContextMenu={event => event.preventDefault()}
+        onDragStart={event => event.preventDefault()}
         onKeyDown={event => {
           if (event.code === 'Space') { spaceRef.current = true; event.preventDefault(); }
           if (tool === 'place' && (event.key === 'Escape' || event.key === 'Esc')) {
