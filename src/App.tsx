@@ -1,53 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
-import Plan2D, { type Selection } from './components/Plan2D';
+import { useEffect, useMemo } from 'react';
+import { useStore } from './state/store';
+import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
 import CatalogPanel from './components/CatalogPanel';
+import ControlPanel from './components/ControlPanel';
 import BoardPanel from './components/BoardPanel';
 import EstimatePanel from './components/EstimatePanel';
 import SpecificationPanel from './components/SpecificationPanel';
 import PrintableEngineeringSheet from './components/PrintableEngineeringSheet';
 import { auditProject, type AuditFinding } from './domain/audit';
-import { cabinetLibraryEntry, type CabinetModule } from './domain/cabinet';
 import { buildSpecification, calculateProjectEstimate, type ProjectEstimate, type SpecificationRow } from './domain/commercial';
-import type { CatalogEntry } from './domain/catalog';
-import { saveItemToProjectLibrary } from './domain/project-library';
 import { buildRooms } from './domain/geometry';
 import { calculateElectrical, type ElectricalCalculation } from './domain/electrical';
-import { autoVentilationNodes, autoWaterNodes } from './domain/engineering';
-import { migrateProject } from './domain/migrations';
-import { autoLinkFloor } from './domain/network';
-import { createProjectFromTemplate, projectTemplates, type ProjectTemplateId } from './domain/project-templates';
-import {
-  addProjectFloor,
-  getProjectVariantSavedAt,
-  removeProjectFloor,
-  renameProjectFloor,
-  restoreProjectVariant,
-  saveProjectVariant,
-  type ProjectVariantSlot,
-} from './domain/project-workflows';
-import { createStarterProject } from './domain/seed';
-import { buildTrunks } from './domain/trunks';
-import { createPrintSheetData, printablePlanSvg, type PrintSheetData, type PrintSystem } from './domain/print-sheets';
 import { calculateWater, type WaterCalculation } from './domain/water';
 import { calculateVentilation, type VentilationCalculation } from './domain/ventilation';
-import type { Floor, Item, Project } from './domain/types';
+import { createPrintSheetData, printablePlanSvg, type PrintSystem } from './domain/print-sheets';
+import type { Project } from './domain/types';
 import './App.css';
 
-type WorkspaceSection = 'plan' | 'floors' | 'settings' | 'electrical' | 'board' | 'specification' | 'estimate' | 'water' | 'ventilation' | 'audit';
-
-const PROJECT_STORAGE_KEY = 'electroplan:projects:v1';
-const workspaceSections: Array<{ id: WorkspaceSection; title: string; shortTitle: string }> = [
-  { id: 'plan', title: 'План и трассы', shortTitle: 'План' },
-  { id: 'floors', title: 'Этажи и варианты', shortTitle: 'Этажи' },
-  { id: 'settings', title: 'Инженерные настройки', shortTitle: 'Настройки' },
-  { id: 'electrical', title: 'Электроснабжение', shortTitle: 'ЭМ' },
-  { id: 'board', title: 'Щиток', shortTitle: 'Щиток' },
-  { id: 'specification', title: 'Спецификация', shortTitle: 'Спецификация' },
-  { id: 'estimate', title: 'Смета', shortTitle: 'Смета' },
-  { id: 'water', title: 'Водоснабжение и слив', shortTitle: 'ВК' },
-  { id: 'ventilation', title: 'Вентиляция', shortTitle: 'ОВ' },
-  { id: 'audit', title: 'Аудит проекта', shortTitle: 'Аудит' },
+const workspaceSections = [
+  { id: 'plan' as const, title: 'План и трассы', shortTitle: 'План' },
+  { id: 'floors' as const, title: 'Этажи и варианты', shortTitle: 'Этажи' },
+  { id: 'settings' as const, title: 'Инженерные настройки', shortTitle: 'Настройки' },
+  { id: 'electrical' as const, title: 'Электроснабжение', shortTitle: 'ЭМ' },
+  { id: 'board' as const, title: 'Щиток', shortTitle: 'Щиток' },
+  { id: 'specification' as const, title: 'Спецификация', shortTitle: 'Спецификация' },
+  { id: 'estimate' as const, title: 'Смета', shortTitle: 'Смета' },
+  { id: 'water' as const, title: 'Водоснабжение и слив', shortTitle: 'ВК' },
+  { id: 'ventilation' as const, title: 'Вентиляция', shortTitle: 'ОВ' },
+  { id: 'audit' as const, title: 'Аудит проекта', shortTitle: 'Аудит' },
 ];
 
 function settingNumber(settings: Project['settings'], key: string, legacyKey: string, fallback: number): number {
@@ -91,47 +72,61 @@ function downloadProject(project: Project) {
   URL.revokeObjectURL(url);
 }
 
-function readSavedProjects(): Project[] {
-  const contents = window.localStorage.getItem(PROJECT_STORAGE_KEY);
-  if (!contents) return [];
-  const parsed: unknown = JSON.parse(contents);
-  if (!Array.isArray(parsed)) throw new Error('Список проектов в браузере имеет неверный формат');
-  return parsed.map(value => migrateProject(value));
-}
-
-function saveProjectSnapshot(project: Project): Project[] {
-  const existing = readSavedProjects();
-  const saved = { ...project, updatedAt: new Date().toISOString() };
-  const next = [saved, ...existing.filter(candidate => candidate.id !== saved.id)].slice(0, 12);
-  window.localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(next));
-  return next;
-}
-
 export default function App() {
-  const [storedProjectState] = useState(() => {
-    try {
-      return { projects: readSavedProjects(), error: null as string | null };
-    } catch (reason) {
-      return {
-        projects: [] as Project[],
-        error: reason instanceof Error ? `Не удалось прочитать список проектов: ${reason.message}` : 'Не удалось прочитать список проектов',
-      };
-    }
-  });
-  const [project, setProject] = useState<Project | null>(null);
-  const [savedProjects, setSavedProjects] = useState<Project[]>(storedProjectState.projects);
-  const [error, setError] = useState<string | null>(storedProjectState.error);
-  const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [activeSection, setActiveSection] = useState<WorkspaceSection>('plan');
-  const [planView, setPlanView] = useState<'2d' | '3d'>('2d');
-  const [floorId, setFloorId] = useState('');
-  const [tool, setTool] = useState<'select' | 'wall' | 'route' | 'trunk' | 'place'>('select');
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const [placementEntry, setPlacementEntry] = useState<CatalogEntry | null>(null);
-  const [printSheet, setPrintSheet] = useState<{ data: PrintSheetData; planSvg: string } | null>(null);
-  const [selected, setSelected] = useState<Selection>(null);
-    const [showHeatmap, setShowHeatmap] = useState(false);
+  const {
+    project,
+    savedProjects,
+    storageError,
+    activeSection,
+    planView,
+    floorId,
+    tool,
+    catalogOpen,
+    placementEntry,
+    selected,
+    showHeatmap,
+    printSheet,
+    notice,
+    error,
+    loading,
+    setProject,
+    startProject,
+    openSavedProject,
+    deleteSavedProject,
+    createExample,
+    importProject,
+    showProjectLibrary,
+    setActiveFloor,
+    updateFloor,
+    createFloor,
+    renameFloor,
+    deleteFloor,
+    storeVariant,
+    openVariant,
+    setActiveSection,
+    setPlanView,
+    setTool,
+    setCatalogOpen,
+    select,
+    toggleHeatmap,
+    setPrintSheet,
+    setError,
+    setLoading,
+    updateSetting,
+    beginCatalogPlacement,
+    cancelCatalogPlacement,
+    saveSelectedItemToLibrary,
+    removeLibraryEntry,
+    saveCabinetToLibrary,
+    runAutoRoute,
+    runAutoWater,
+    runAutoVentilation,
+    runBuildTrunks,
+    undo,
+    redo,
+    persistNow,
+  } = useStore();
+
   const floor = project?.floors.find(candidate => candidate.id === floorId) ?? project?.floors[0];
   const projectCircuits = project?.circuits;
   const projectSettings = project?.settings;
@@ -150,12 +145,14 @@ export default function App() {
   const floorWalls = floor?.walls;
   const floorOpenings = floor?.openings;
   const roomNames = floor?.roomNames;
+
   const roomResult = useMemo(
     () => floorWalls && floorOpenings && roomNames
       ? buildRooms({ walls: floorWalls, openings: floorOpenings, roomNames })
       : { rooms: [], grid: null },
     [floorWalls, floorOpenings, roomNames],
   );
+
   const electricalReport = useMemo((): { calculation: ElectricalCalculation | null; error: string | null } => {
     if (!floor || !projectCircuits || !projectSettings) return { calculation: null, error: null };
     try {
@@ -165,6 +162,7 @@ export default function App() {
       throw reason;
     }
   }, [floor, projectCircuits, projectSettings]);
+
   const waterReport = useMemo((): { calculation: WaterCalculation | null; error: string | null } => {
     if (!floor || !projectSettings) return { calculation: null, error: null };
     try {
@@ -174,6 +172,7 @@ export default function App() {
       throw reason;
     }
   }, [floor, projectSettings]);
+
   const ventilationReport = useMemo((): { calculation: VentilationCalculation | null; error: string | null } => {
     if (!floor || !projectSettings) return { calculation: null, error: null };
     try {
@@ -183,6 +182,7 @@ export default function App() {
       throw reason;
     }
   }, [floor, projectSettings]);
+
   const commercialReport = useMemo((): {
     specification: SpecificationRow[];
     estimate: ProjectEstimate | null;
@@ -199,18 +199,12 @@ export default function App() {
     try {
       return {
         specification: buildSpecification(
-          floor,
-          projectSettings,
-          electricalReport.calculation,
-          waterReport.calculation,
-          ventilationReport.calculation,
+          floor, projectSettings,
+          electricalReport.calculation, waterReport.calculation, ventilationReport.calculation,
         ),
         estimate: calculateProjectEstimate(
-          floor,
-          projectSettings,
-          electricalReport.calculation,
-          waterReport.calculation,
-          ventilationReport.calculation,
+          floor, projectSettings,
+          electricalReport.calculation, waterReport.calculation, ventilationReport.calculation,
         ),
         error: null,
       };
@@ -219,6 +213,7 @@ export default function App() {
       throw reason;
     }
   }, [floor, projectSettings, electricalReport, waterReport, ventilationReport]);
+
   const auditReport = useMemo((): { findings: AuditFinding[]; error: string | null } => {
     if (!floor || !projectCircuits || !electricalReport.calculation ||
         !waterReport.calculation || !ventilationReport.calculation) {
@@ -229,96 +224,55 @@ export default function App() {
     }
     return {
       findings: auditProject(
-        floor,
-        projectCircuits,
-        electricalReport.calculation,
-        waterReport.calculation,
-        ventilationReport.calculation,
+        floor, projectCircuits,
+        electricalReport.calculation, waterReport.calculation, ventilationReport.calculation,
       ),
       error: null,
     };
   }, [floor, projectCircuits, electricalReport, waterReport, ventilationReport]);
 
+  // Автосохранение текущего проекта с дебаунсом
   useEffect(() => {
     if (!project) return;
     const timer = window.setTimeout(() => {
-      try {
-        setSavedProjects(saveProjectSnapshot(project));
-        setError(null);
-      } catch (reason) {
-        setError(reason instanceof Error
-          ? `Автосохранение не выполнено: ${reason.message}`
-          : 'Автосохранение не выполнено. Скачайте проект JSON-файлом.');
-      }
+      persistNow();
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [project]);
+  }, [project, persistNow]);
 
-  function persistCurrentProject(): boolean {
-    if (!project) return true;
+  // Горячие клавиши: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const isMac = typeof navigator !== 'undefined' && /MAC/i.test(navigator.platform);
+      const ctrlOrCmd = isMac ? event.metaKey : event.ctrlKey;
+      if (!ctrlOrCmd) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (event.key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((event.key === 'z' && event.shiftKey) || event.key === 'y') {
+        event.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [undo, redo]);
+
+  async function importFile(file?: File) {
+    if (!file) return;
+    persistNow();
+    setLoading(true);
+    setError(null);
     try {
-      setSavedProjects(saveProjectSnapshot(project));
-      setError(null);
-      return true;
+      const contents = await file.text();
+      importProject(JSON.parse(contents) as unknown);
     } catch (reason) {
-      setError(reason instanceof Error
-        ? `Не удалось сохранить проект перед переключением: ${reason.message}`
-        : 'Не удалось сохранить проект перед переключением. Скачайте проект JSON-файлом.');
-      return false;
+      setError(reason instanceof Error ? reason.message : 'Не удалось прочитать файл проекта');
+    } finally {
+      setLoading(false);
     }
-  }
-
-  function showProjectLibrary() {
-    if (!persistCurrentProject()) return;
-    setProject(null);
-    setSelected(null);
-    setError(null);
-  }
-
-  function startProject(templateId: ProjectTemplateId) {
-    if (!persistCurrentProject()) return;
-    const next = createProjectFromTemplate(templateId);
-    setProject(next);
-    setFloorId(next.floors[0]?.id ?? '');
-    setSelected(null);
-    setTool('select');
-    setPlanView('2d');
-    setActiveSection('plan');
-    setError(null);
-    setNotice('');
-  }
-
-  function openSavedProject(saved: Project) {
-    if (!persistCurrentProject()) return;
-    setProject(saved);
-    setFloorId(saved.floors[0]?.id ?? '');
-    setSelected(null);
-    setTool('select');
-    setPlanView('2d');
-    setActiveSection('plan');
-    setError(null);
-    setNotice('');
-  }
-
-  function deleteSavedProject(saved: Project) {
-    if (!window.confirm(`Удалить проект «${saved.name}» из этого браузера?`)) return;
-    try {
-      const next = readSavedProjects().filter(candidate => candidate.id !== saved.id);
-      window.localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(next));
-      setSavedProjects(next);
-      setError(null);
-    } catch (reason) {
-      setError(reason instanceof Error ? `Не удалось удалить проект: ${reason.message}` : 'Не удалось удалить проект');
-    }
-  }
-
-  function updateFloor(update: (current: Floor) => Floor) {
-    if (!floor) return;
-    setProject(current => current ? {
-      ...current,
-      updatedAt: new Date().toISOString(),
-      floors: current.floors.map(candidate => candidate.id === floor.id ? update(candidate) : candidate),
-    } : current);
   }
 
   function printEngineeringSheet(system: PrintSystem) {
@@ -341,168 +295,7 @@ export default function App() {
     }
   }
 
-  function updateSetting(key: string, value: string | number | boolean) {
-    setProject(current => current ? {
-      ...current,
-      updatedAt: new Date().toISOString(),
-      settings: { ...current.settings, [key]: value },
-    } : current);
-    setError(null);
-  }
-
-  function beginCatalogPlacement(entry: CatalogEntry) {
-    setPlacementEntry(entry);
-    setTool('place');
-    setPlanView('2d');
-    setSelected(null);
-    setCatalogOpen(false);
-  }
-
-  function cancelCatalogPlacement() {
-    setPlacementEntry(null);
-    setTool('select');
-  }
-
-  function saveSelectedItemToLibrary(item: Item) {
-    if (!project || project.library.some(entry => entry.id === item.id)) return;
-    setProject(current => current ? {
-      ...current,
-      updatedAt: new Date().toISOString(),
-      library: [...current.library, saveItemToProjectLibrary(item)],
-    } : current);
-    setNotice(`«${item.label}» сохранён в библиотеку этого проекта`);
-  }
-
-  function removeLibraryEntry(id: string) {
-    setProject(current => current ? {
-      ...current,
-      updatedAt: new Date().toISOString(),
-      library: current.library.filter(entry => entry.id !== id),
-    } : current);
-  }
-
-  function saveCabinetToLibrary(module: CabinetModule) {
-    const entry = cabinetLibraryEntry(module);
-    setProject(current => current ? {
-      ...current,
-      updatedAt: new Date().toISOString(),
-      library: [...current.library, entry],
-    } : current);
-    setNotice(`«${module.name}» сохранён в библиотеку этого проекта`);
-  }
-
-  function createFloor(copyLayout: boolean) {
-    if (!project || !floor) return;
-    const result = addProjectFloor(project, floor, copyLayout);
-    setProject(result.project);
-    setFloorId(result.floorId);
-    setSelected(null);
-    setTool('select');
-    setPlanView('2d');
-    setActiveSection('plan');
-    setError(null);
-    setNotice(copyLayout ? 'Создан этаж с копией стен и проёмов' : 'Создан новый пустой этаж');
-  }
-
-  function renameFloor(floorToRename: Floor) {
-    if (!project) return;
-    const name = window.prompt('Название этажа', floorToRename.name);
-    if (name === null) return;
-    try {
-      setProject(renameProjectFloor(project, floorToRename.id, name));
-      setError(null);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Не удалось переименовать этаж');
-    }
-  }
-
-  function deleteFloor(floorToDelete: Floor) {
-    if (!project || !window.confirm(`Удалить этаж «${floorToDelete.name}» и его данные?`)) return;
-    try {
-      const result = removeProjectFloor(project, floorToDelete.id);
-      setProject(result.project);
-      if (floorId === floorToDelete.id) setFloorId(result.activeFloorId);
-      setSelected(null);
-      setError(null);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Не удалось удалить этаж');
-    }
-  }
-
-  function storeVariant(slot: ProjectVariantSlot) {
-    if (!project) return;
-    setProject(saveProjectVariant(project, slot));
-    setNotice(`Вариант ${slot} сохранён вместе со всеми этажами и настройками`);
-    setError(null);
-  }
-
-  function openVariant(slot: ProjectVariantSlot) {
-    if (!project) return;
-    try {
-      const restored = restoreProjectVariant(project, slot);
-      setProject(restored);
-      setFloorId(restored.floors.some(candidate => candidate.id === floorId) ? floorId : restored.floors[0].id);
-      setSelected(null);
-      setError(null);
-      setNotice(`Вариант ${slot} восстановлен`);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : `Не удалось открыть вариант ${slot}`);
-    }
-  }
-
-  function addWaterPoints() {
-    if (!floor) return;
-    const result = autoWaterNodes(floor);
-    if (result.added) updateFloor(() => result.floor);
-    setNotice(result.added ? `Автокомплект ВК: добавлено приборов — ${result.added}` : 'Автокомплект ВК: все подходящие приборы уже подключены');
-  }
-
-  function addVentilationNodes() {
-    if (!floor) return;
-    const result = autoVentilationNodes(floor, project?.settings);
-    if (result.addedNodes || result.addedShafts) updateFloor(() => result.floor);
-    setNotice(`Автокомплект ОВ: узлов — ${result.addedNodes}, шахт — ${result.addedShafts}`);
-  }
-
-  function buildAutomaticTrunks() {
-    if (!floor) return;
-    const updated = buildTrunks(floor);
-    updateFloor(() => updated);
-    setNotice(`Магистрали: построено пучков — ${updated.trunks.length}`);
-  }
-
-  function createExample() {
-    if (!persistCurrentProject()) return;
-    const next = createStarterProject();
-    setProject(next);
-    setFloorId(next.floors[0].id);
-    setSelected(null);
-    setTool('select');
-    setPlanView('2d');
-    setActiveSection('plan');
-    setError(null);
-    setNotice('');
-  }
-
-  async function importFile(file?: File) {
-    if (!file) return;
-    if (!persistCurrentProject()) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const contents = await file.text();
-      const nextProject = migrateProject(JSON.parse(contents) as unknown);
-      setProject(nextProject);
-      setFloorId(nextProject.floors[0]?.id ?? '');
-      setSelected(null);
-      setPlanView('2d');
-      setActiveSection('plan');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Не удалось прочитать файл проекта');
-    } finally {
-      setLoading(false);
-    }
-  }
+  const activeSectionMeta = workspaceSections.find(section => section.id === activeSection);
 
   return (
     <main className="app-shell">
@@ -511,7 +304,7 @@ export default function App() {
           <span className="brand-mark">E</span>
           <span><strong>ELECTROPLAN</strong><small>ПЛАНИРОВЩИК · ИНЖЕНЕРИЯ</small></span>
         </a>
-        <span className="phase-badge"><i />{project ? ` РАЗДЕЛ · ${workspaceSections.find(section => section.id === activeSection)?.shortTitle}` : ' ПРОЕКТЫ · ЛОКАЛЬНО'}</span>
+        <span className="phase-badge"><i />{project ? ` РАЗДЕЛ · ${activeSectionMeta?.shortTitle}` : ' ПРОЕКТЫ · ЛОКАЛЬНО'}</span>
       </header>
 
       <section className="workspace">
@@ -533,7 +326,7 @@ export default function App() {
                     return;
                   }
                   if (name !== project.name) {
-                    setProject(current => current ? { ...current, name, updatedAt: new Date().toISOString() } : current);
+                    setProject({ ...project, name, updatedAt: new Date().toISOString() });
                     setError(null);
                   }
                 }}
@@ -572,13 +365,14 @@ export default function App() {
                 </label>
               </div>
               <div className="autosave-note">Автосохранение в этом браузере</div>
+              {storageError && <div className="error-box" role="alert"><strong>Проблема сохранения</strong><span>{storageError}</span></div>}
               {error && <div className="error-box" role="alert"><strong>Проблема проекта</strong><span>{error}</span></div>}
               <footer className="sidebar-footer">ДАННЫЕ ОСТАЮТСЯ В БРАУЗЕРЕ · СЕРВЕР НЕ ИСПОЛЬЗУЕТСЯ</footer>
             </>
           ) : (
             <>
               <div className="eyebrow">ЛОКАЛЬНЫЕ ПРОЕКТЫ</div>
-              <h1>Инженерный<br />план начинается здесь.</h1>
+              <h1>Инженерный план начинается здесь.</h1>
               <p className="intro">Создайте проект с нуля, выберите планировку или продолжите работу с сохранённым проектом.</p>
               <button className="example-button new-project-button" type="button" onClick={() => startProject('blank')}>＋ Новый проект</button>
               <button className="example-button" type="button" onClick={createExample}>Открыть демо-проект <span>↗</span></button>
@@ -611,88 +405,122 @@ export default function App() {
             <>
               <div className="content-heading">
                 <div>
-                  <div className="eyebrow">{workspaceSections.find(section => section.id === activeSection)?.title.toLocaleUpperCase('ru-RU')}</div>
-                  <h2>{activeSection === 'plan' ? project.name : workspaceSections.find(section => section.id === activeSection)?.title}</h2>
+                  <div className="eyebrow">{activeSectionMeta?.title.toLocaleUpperCase('ru-RU')}</div>
+                  <h2>{activeSection === 'plan' ? project.name : activeSectionMeta?.title}</h2>
                 </div>
                 {project.floors.length > 1 && (
                   <label className="floor-select">
                     <span>ЭТАЖ</span>
-                    <select value={floor.id} onChange={event => { setFloorId(event.target.value); setSelected(null); }}>
+                    <select value={floor.id} onChange={event => setActiveFloor(event.target.value)}>
                       {project.floors.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                     </select>
                   </label>
                 )}
               </div>
+
               {activeSection === 'plan' && (
                 <>
-              <div className="plan-summary">
-                <span>{floor.walls.length} стен</span><span>{floor.items.length} предметов</span>
-                <span>{floor.nodes.length} электроузлов</span><span>{roomResult.rooms.length} помещений</span>
-              </div>
-              <div className="editor-tools" role="toolbar" aria-label="Инструменты плана">
-                <div className="plan-view-toggle" role="group" aria-label="Вид плана">
-                  <button type="button" aria-pressed={planView === '2d'} onClick={() => setPlanView('2d')}>2D план</button>
-                  <button type="button" aria-pressed={planView === '3d'} onClick={() => { cancelCatalogPlacement(); setPlanView('3d'); }}>3D</button>
-                </div>
-                {planView === '2d' ? (
-                  <>
-                    <button className={tool === 'select' ? 'active' : ''} type="button" onClick={() => setTool('select')}>Выбор</button>
-                    <button className={tool === 'wall' ? 'active' : ''} type="button" onClick={() => setTool('wall')}>Стена</button>
-                    <button className={tool === 'route' ? 'active' : ''} type="button" onClick={() => setTool('route')}>Трассы</button>
-                    <button className={tool === 'trunk' ? 'active' : ''} type="button" onClick={() => setTool('trunk')}>Редактор магистралей</button>
-                    <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} onClick={() => setCatalogOpen(open => !open)}>Каталог</button>
-                    <button type="button" onClick={() => updateFloor(current => autoLinkFloor(current, project.circuits))}>Авторазводка</button>
-                    <button type="button" onClick={buildAutomaticTrunks}>Магистрали</button>
-                    <button type="button" onClick={addWaterPoints}>Автокомплект ВК</button>
-                    <button type="button" onClick={addVentilationNodes}>Автокомплект ОВ</button>
-                                    <button 
-                                      className={showHeatmap ? 'active' : ''} 
-                                      type="button" 
-                                      onClick={() => setShowHeatmap(!showHeatmap)}
-                                      title="Тепловая карта нагрузки"
-                                    >
-                                      🔥
-                                    </button>
-                    <span>{tool === 'trunk'
-                      ? 'Выберите пучок на плане для настройки уровня и состава'
-                      : tool === 'route'
-                        ? 'Правка трасс и магистралей ЭМ · ВК · ОВ'
-                      : tool === 'place' && placementEntry
-                        ? `Клик по плану: ${placementEntry.label} · Shift — серия · Esc — отмена`
-                        : 'Тяга предметов · колесо — масштаб · Q/E — поворот'}</span>
-                  </>
-                ) : <span>Перетаскивание — орбита · Shift — панорама · колесо — масштаб</span>}
-              </div>
-              {notice && <div className="engineering-notice" role="status">{notice}</div>}
-              {activeSection === 'plan' && catalogOpen && (
-                <CatalogPanel
-                  activeEntryId={placementEntry?.id ?? null}
-                  library={project.library}
-                  onChoose={beginCatalogPlacement}
-                  onRemoveLibraryEntry={removeLibraryEntry}
-                  onSaveCabinet={saveCabinetToLibrary}
-                />
-              )}
-              {planView === '2d'
-                ? <Plan2D
-                    floor={floor}
-                    tool={tool}
-                    placement={placementEntry}
-                    circuits={project.circuits}
-                    selected={selected}
-                    librarySaved={selectedItemIsInLibrary}
-                    routeHeight={routeHeight}
-                    routeFillet={routeFillet}
-                    onPrintSheet={printEngineeringSheet}
-                    onSelect={setSelected}
-                    onChange={updateFloor}
-                    onCancelPlacement={cancelCatalogPlacement}
-                    onSaveToLibrary={saveSelectedItemToLibrary}
-                                  showHeatmap={showHeatmap}
-                  />
-                : <Plan3D floor={floor} selected={selected} routeHeight={routeHeight} onSelect={setSelected} />}
+                  <div className="plan-summary">
+                    <span>{floor.walls.length} стен</span><span>{floor.items.length} предметов</span>
+                    <span>{floor.nodes.length} электроузлов</span><span>{roomResult.rooms.length} помещений</span>
+                  </div>
+                  <div className="editor-tools" role="toolbar" aria-label="Инструменты плана">
+                    <div className="plan-view-toggle" role="group" aria-label="Вид плана">
+                      <button type="button" aria-pressed={planView === '2d'} onClick={() => setPlanView('2d')}>2D план</button>
+                      <button type="button" aria-pressed={planView === '3d'} onClick={() => { cancelCatalogPlacement(); setPlanView('3d'); }}>3D</button>
+                    </div>
+                    {planView === '2d' ? (
+                      <>
+                        <button className={tool === 'select' ? 'active' : ''} type="button" onClick={() => setTool('select')}>Выбор</button>
+                        <button className={tool === 'wall' ? 'active' : ''} type="button" onClick={() => setTool('wall')}>Стена</button>
+                        <button className={tool === 'route' ? 'active' : ''} type="button" onClick={() => setTool('route')}>Трассы</button>
+                        <button className={tool === 'trunk' ? 'active' : ''} type="button" onClick={() => setTool('trunk')}>Редактор магистралей</button>
+                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} onClick={() => setCatalogOpen(!catalogOpen)}>Каталог</button>
+                        <button type="button" onClick={runAutoRoute}>Авторазводка</button>
+                        <button type="button" onClick={runBuildTrunks}>Магистрали</button>
+                        <button type="button" onClick={runAutoWater}>Автокомплект ВК</button>
+                        <button type="button" onClick={runAutoVentilation}>Автокомплект ОВ</button>
+                        <button
+                          className={showHeatmap ? 'active' : ''}
+                          type="button"
+                          onClick={toggleHeatmap}
+                          title="Тепловая карта нагрузки"
+                        >
+                          🔥
+                        </button>
+                        <span>{tool === 'trunk'
+                          ? 'Выберите пучок на плане для настройки уровня и состава'
+                          : tool === 'route'
+                            ? 'Правка трасс и магистралей ЭМ · ВК · ОВ'
+                            : tool === 'place' && placementEntry
+                              ? `Клик по плану: ${placementEntry.label} · Shift — серия · Esc — отмена`
+                              : 'Тяга предметов · колесо — масштаб · Q/E — поворот'}</span>
+                      </>
+                    ) : <span>Перетаскивание — орбита · Shift — панорама · колесо — масштаб</span>}
+                  </div>
+                  {notice && <div className="engineering-notice" role="status">{notice}</div>}
+                  {catalogOpen && (
+                    <CatalogPanel
+                      activeEntryId={placementEntry?.id ?? null}
+                      library={project.library}
+                      onChoose={beginCatalogPlacement}
+                      onRemoveLibraryEntry={removeLibraryEntry}
+                      onSaveCabinet={saveCabinetToLibrary}
+                    />
+                  )}
+                  {planView === '2d' ? (
+                    <div className="plan-with-control">
+                      <Plan2D
+                        floor={floor}
+                        tool={tool}
+                        placement={placementEntry}
+                        circuits={project.circuits}
+                        selected={selected}
+                        librarySaved={selectedItemIsInLibrary}
+                        routeHeight={routeHeight}
+                        routeFillet={routeFillet}
+                        onPrintSheet={printEngineeringSheet}
+                        onSelect={select}
+                        onChange={updateFloor}
+                        onCancelPlacement={cancelCatalogPlacement}
+                        onSaveToLibrary={saveSelectedItemToLibrary}
+                        showHeatmap={showHeatmap}
+                      />
+                      <ControlPanel
+                        floor={floor}
+                        circuits={project.circuits}
+                        settings={project.settings}
+                        selected={selected}
+                        tool={tool}
+                        placement={placementEntry}
+                        routeHeight={routeHeight}
+                        routeFillet={routeFillet}
+                        showHeatmap={showHeatmap}
+                        onSelect={select}
+                        onChange={updateFloor}
+                        onUpdateSetting={updateSetting}
+                        onSetTool={setTool}
+                        onBeginPlacement={beginCatalogPlacement}
+                        onCancelPlacement={cancelCatalogPlacement}
+                        onToggleHeatmap={toggleHeatmap}
+                        onSaveCabinet={saveCabinetToLibrary}
+                        onAutoLink={runAutoRoute}
+                        onAutoWater={runAutoWater}
+                        onAutoVent={runAutoVentilation}
+                        onBuildTrunks={runBuildTrunks}
+                        onClearRoutes={() => updateFloor(current => ({
+                          ...current,
+                          links: [],
+                          trunks: current.trunks.filter(trunk => trunk.manual),
+                        }))}
+                      />
+                    </div>
+                  ) : (
+                    <Plan3D floor={floor} selected={selected} routeHeight={routeHeight} onSelect={select} />
+                  )}
                 </>
               )}
+
               {activeSection === 'settings' && (
                 <div className="project-settings">
                   <section className="rooms-panel settings-panel" aria-labelledby="setting-height-title">
@@ -744,6 +572,7 @@ export default function App() {
                   <p className="electrical-disclaimer">Настройки автоматически сохраняются вместе с проектом в браузере и входят в снимки вариантов A/B.</p>
                 </div>
               )}
+
               {activeSection === 'electrical' && (electricalReport.error ? (
                 <div className="error-box electrical-error" role="alert">
                   <strong>Расчёт ЭМ не выполнен</strong><span>{electricalReport.error}</span>
@@ -784,21 +613,25 @@ export default function App() {
                   <p className="electrical-disclaimer">Предварительная инженерная оценка по алгоритмам v43; не заменяет проектный расчёт и проверку нормативных условий.</p>
                 </section>
               ))}
+
               {activeSection === 'board' && (electricalReport.error ? (
                 <div className="error-box electrical-error" role="alert">
                   <strong>Раскладка щитка не выполнена</strong><span>{electricalReport.error}</span>
                 </div>
               ) : electricalReport.calculation && <BoardPanel calculation={electricalReport.calculation} />)}
+
               {activeSection === 'specification' && (commercialReport.error ? (
                 <div className="error-box electrical-error" role="alert">
                   <strong>Спецификация не сформирована</strong><span>{commercialReport.error}</span>
                 </div>
               ) : project && <SpecificationPanel projectName={project.name} rows={commercialReport.specification} />)}
+
               {activeSection === 'estimate' && (commercialReport.error ? (
                 <div className="error-box electrical-error" role="alert">
                   <strong>Смета не рассчитана</strong><span>{commercialReport.error}</span>
                 </div>
               ) : commercialReport.estimate && <EstimatePanel estimate={commercialReport.estimate} />)}
+
               {activeSection === 'water' && (waterReport.error ? (
                 <div className="error-box electrical-error" role="alert">
                   <strong>Расчёт ВК не выполнен</strong><span>{waterReport.error}</span>
@@ -838,6 +671,7 @@ export default function App() {
                   <p className="electrical-disclaimer">Предварительная оценка по алгоритмам v43; проверка перепада слива использует ограничение модели 0,35 м, а не заменяет проектную проверку уклонов.</p>
                 </section>
               ))}
+
               {activeSection === 'ventilation' && (ventilationReport.error ? (
                 <div className="error-box electrical-error" role="alert">
                   <strong>Расчёт ОВ не выполнен</strong><span>{ventilationReport.error}</span>
@@ -902,9 +736,10 @@ export default function App() {
                       <p className="empty-rooms">В документе пока нет вытяжных каналов или шахт.</p>
                     )}
                   </div>
-                  <p className="electrical-disclaimer">Расходы по помещениям и диаметры рассчитаны по алгоритмам v43. Использован круглый ПВХ-профиль: исходник содержит каталоги круглых, плоских и гибких каналов, но расчёт обращается к DUCT.sizes/pr без выбора профиля.</p>
+                  <p className="electrical-disclaimer">Расходы по помещениям и диаметры рассчитаны по алгоритмам v43.</p>
                 </section>
               ))}
+
               {activeSection === 'audit' && (auditReport.error ? (
                 <div className="error-box electrical-error" role="alert">
                   <strong>Аудит не выполнен</strong><span>{auditReport.error}</span>
@@ -948,7 +783,8 @@ export default function App() {
                   </div>
                   <p className="electrical-disclaimer">Автоматические проверки и ссылки перенесены из v43; результат зависит от полноты модели и не заменяет проверку специалистом по актуальным нормам.</p>
                 </section>
-                ))}
+              ))}
+
               {activeSection === 'floors' && (
                 <div className="project-workflows">
                   {notice && <div className="engineering-notice" role="status">{notice}</div>}
@@ -972,9 +808,9 @@ export default function App() {
                             </small>
                           </div>
                           <div className="floor-management-buttons">
-                            <button type="button" onClick={() => { setFloorId(projectFloor.id); setActiveSection('plan'); setSelected(null); }}>Открыть план</button>
-                            <button type="button" onClick={() => renameFloor(projectFloor)}>Переименовать</button>
-                            <button type="button" disabled={project.floors.length === 1} onClick={() => deleteFloor(projectFloor)}>Удалить</button>
+                            <button type="button" onClick={() => setActiveFloor(projectFloor.id)}>Открыть план</button>
+                            <button type="button" onClick={() => renameFloor(projectFloor.id, projectFloor.name)}>Переименовать</button>
+                            <button type="button" disabled={project.floors.length === 1} onClick={() => deleteFloor(projectFloor.id)}>Удалить</button>
                           </div>
                         </article>
                       ))}
@@ -989,7 +825,10 @@ export default function App() {
                     </div>
                     <div className="variant-management-grid">
                       {(['A', 'B'] as const).map(slot => {
-                        const savedAt = getProjectVariantSavedAt(project, slot);
+                        const snapshot = project.variants[slot];
+                        const savedAt = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
+                          ? (snapshot as { savedAt?: string }).savedAt
+                          : undefined;
                         return (
                           <article className="variant-management-card" key={slot}>
                             <div>
@@ -1008,77 +847,58 @@ export default function App() {
                   </section>
                 </div>
               )}
+
               <div className="validated"><span>✓</span> Документ проверен · схема v{project.schemaVersion}</div>
             </>
           ) : (
-              <div className="project-library">
-                <div className="project-home-heading">
-                  <div>
-                    <div className="eyebrow">МЕНЕДЖЕР ПРОЕКТОВ</div>
-                    <h2>Создайте или откройте проект</h2>
-                    <p>Проекты сохраняются локально в браузере. Рабочие разделы не смешиваются: переключайтесь между планом, инженерными системами и аудитом слева.</p>
-                  </div>
-                  <button className="primary-action" type="button" onClick={() => startProject('blank')}>＋ Новый проект</button>
+            <div className="project-library">
+              <div className="project-home-heading">
+                <div>
+                  <div className="eyebrow">МЕНЕДЖЕР ПРОЕКТОВ</div>
+                  <h2>Создайте или откройте проект</h2>
+                  <p>Проекты сохраняются локально в браузере. Рабочие разделы не смешиваются: переключайтесь между планом, инженерными системами и аудитом слева.</p>
                 </div>
-                {error && <div className="error-box" role="alert"><strong>Не удалось выполнить действие</strong><span>{error}</span></div>}
-                <section className="library-section" aria-labelledby="templates-title">
-                  <div className="library-section-heading">
-                    <h3 id="templates-title">Типовые планировки</h3>
-                    <span>Начните с контура и доработайте его под свой проект</span>
-                  </div>
-                  <div className="template-grid">
-                    {projectTemplates.map(template => (
-                      <button className="template-card" key={template.id} type="button" onClick={() => startProject(template.id)}>
-                        <span className="template-icon" aria-hidden="true">⌂</span>
-                        <strong>{template.name}</strong>
-                        <small>{template.description}</small>
-                        <span className="template-open">Создать проект <span aria-hidden="true">→</span></span>
-                      </button>
-                    ))}
-                    <button className="template-card demo-template" type="button" onClick={createExample}>
-                      <span className="template-icon" aria-hidden="true">◈</span>
-                      <strong>Демо · квартира 96 м² · 2 этажа</strong>
-                      <small>План, мебель, электрооборудование, ВК, ОВ и магистрали</small>
-                      <span className="template-open">Открыть демо <span aria-hidden="true">→</span></span>
-                    </button>
-                  </div>
-                </section>
-                <section className="library-section saved-projects-section" aria-labelledby="saved-projects-title">
-                  <div className="library-section-heading">
-                    <h3 id="saved-projects-title">Недавние проекты</h3>
-                    <span>{savedProjects.length} из 12 слотов</span>
-                  </div>
-                  {savedProjects.length > 0 ? (
-                    <div className="saved-project-list">
-                      {savedProjects.map(saved => {
-                        const savedFloor = saved.floors[0];
-                        return (
-                          <article className="saved-project-card" key={saved.id}>
-                            <div className="saved-project-thumb" aria-hidden="true">
-                              <span>{savedFloor?.walls.length ?? 0}</span><small>СТЕН</small>
-                            </div>
-                            <div className="saved-project-details">
-                              <strong>{saved.name}</strong>
-                              <small>{saved.floors.length} этаж(а) · {savedFloor?.items.length ?? 0} предметов · обновлён {new Date(saved.updatedAt).toLocaleString('ru-RU')}</small>
-                            </div>
-                            <button className="open-project-button" type="button" onClick={() => openSavedProject(saved)}>Открыть</button>
-                            <button className="delete-project-button" type="button" aria-label={`Удалить проект ${saved.name}`} onClick={() => deleteSavedProject(saved)}>×</button>
-                          </article>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="empty-project-list">Здесь появятся проекты после создания или импорта. Изменения текущего проекта сохраняются автоматически.</p>
-                  )}
-                </section>
-                <div className="source-note library-source-note">
-                  <span className="note-dot" />
-                  <p><strong>Импорт v43</strong><br />Для переноса существующих данных импортируйте JSON, экспортированный из приложения v43. Сам файл v43.html содержит исходный код, а не сохранённый проект.</p>
-                </div>
+                <button className="primary-action" type="button" onClick={() => startProject('blank')}>＋ Новый проект</button>
               </div>
+              {error && <div className="error-box" role="alert"><strong>Не удалось выполнить действие</strong><span>{error}</span></div>}
+              {storageError && <div className="error-box" role="alert"><strong>Проблема хранилища</strong><span>{storageError}</span></div>}
+              <section className="library-section saved-projects-section" aria-labelledby="saved-projects-title">
+                <div className="library-section-heading">
+                  <h3 id="saved-projects-title">Недавние проекты</h3>
+                  <span>{savedProjects.length} из 12 слотов</span>
+                </div>
+                {savedProjects.length > 0 ? (
+                  <div className="saved-project-list">
+                    {savedProjects.map(saved => {
+                      const savedFloor = saved.floors[0];
+                      return (
+                        <article className="saved-project-card" key={saved.id}>
+                          <div className="saved-project-thumb" aria-hidden="true">
+                            <span>{savedFloor?.walls.length ?? 0}</span><small>СТЕН</small>
+                          </div>
+                          <div className="saved-project-details">
+                            <strong>{saved.name}</strong>
+                            <small>{saved.floors.length} этаж(а) · {savedFloor?.items.length ?? 0} предметов · обновлён {new Date(saved.updatedAt).toLocaleString('ru-RU')}</small>
+                          </div>
+                          <button className="open-project-button" type="button" onClick={() => openSavedProject(saved)}>Открыть</button>
+                          <button className="delete-project-button" type="button" aria-label={`Удалить проект ${saved.name}`} onClick={() => deleteSavedProject(saved.id)}>×</button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="empty-project-list">Здесь появятся проекты после создания или импорта. Изменения текущего проекта сохраняются автоматически.</p>
+                )}
+              </section>
+              <div className="source-note library-source-note">
+                <span className="note-dot" />
+                <p><strong>Импорт v43</strong><br />Для переноса существующих данных импортируйте JSON, экспортированный из приложения v43. Сам файл v43.html содержит исходный код, а не сохранённый проект.</p>
+              </div>
+            </div>
           )}
         </section>
       </section>
+
       {printSheet && (
         <PrintableEngineeringSheet
           data={printSheet.data}
@@ -1089,4 +909,3 @@ export default function App() {
     </main>
   );
 }
-

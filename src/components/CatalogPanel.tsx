@@ -69,10 +69,6 @@ function matchesSearch(entry: CatalogEntry, query: string): boolean {
   return false;
 }
 
-function categoryOf(entry: CatalogEntry): CatalogCategory {
-  return entry.category;
-}
-
 export default function CatalogPanel({
   activeEntryId,
   library,
