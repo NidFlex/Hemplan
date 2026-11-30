@@ -1,34 +1,62 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from './state/store';
-import Plan2D from './components/Plan2D';
+import Plan2D, { type Selection } from './components/Plan2D';
 import Plan3D from './components/Plan3D';
 import CatalogPanel from './components/CatalogPanel';
 import ControlPanel from './components/ControlPanel';
+import StatusBar from './components/StatusBar';
 import BoardPanel from './components/BoardPanel';
 import EstimatePanel from './components/EstimatePanel';
 import SpecificationPanel from './components/SpecificationPanel';
 import PrintableEngineeringSheet from './components/PrintableEngineeringSheet';
 import { auditProject, type AuditFinding } from './domain/audit';
+import { cabinetLibraryEntry, type CabinetModule } from './domain/cabinet';
 import { buildSpecification, calculateProjectEstimate, type ProjectEstimate, type SpecificationRow } from './domain/commercial';
+import type { CatalogEntry } from './domain/catalog';
+import { saveItemToProjectLibrary } from './domain/project-library';
 import { buildRooms } from './domain/geometry';
 import { calculateElectrical, type ElectricalCalculation } from './domain/electrical';
+import { autoVentilationNodes, autoWaterNodes } from './domain/engineering';
+import { migrateProject } from './domain/migrations';
+import { autoLinkFloor } from './domain/network';
+import { createProjectFromTemplate, projectTemplates, type ProjectTemplateId } from './domain/project-templates';
+import {
+  addProjectFloor,
+  getProjectVariantSavedAt,
+  removeProjectFloor,
+  renameProjectFloor,
+  restoreProjectVariant,
+  saveProjectVariant,
+  type ProjectVariantSlot,
+} from './domain/project-workflows';
+import { createStarterProject } from './domain/seed';
+import { buildTrunks } from './domain/trunks';
+import { createPrintSheetData, printablePlanSvg, type PrintSheetData, type PrintSystem } from './domain/print-sheets';
 import { calculateWater, type WaterCalculation } from './domain/water';
 import { calculateVentilation, type VentilationCalculation } from './domain/ventilation';
-import { createPrintSheetData, printablePlanSvg, type PrintSystem } from './domain/print-sheets';
-import type { Project } from './domain/types';
+import type { Floor, Item, Project } from './domain/types';
 import './App.css';
 
-const workspaceSections = [
-  { id: 'plan' as const, title: 'План и трассы', shortTitle: 'План' },
-  { id: 'floors' as const, title: 'Этажи и варианты', shortTitle: 'Этажи' },
-  { id: 'settings' as const, title: 'Инженерные настройки', shortTitle: 'Настройки' },
-  { id: 'electrical' as const, title: 'Электроснабжение', shortTitle: 'ЭМ' },
-  { id: 'board' as const, title: 'Щиток', shortTitle: 'Щиток' },
-  { id: 'specification' as const, title: 'Спецификация', shortTitle: 'Спецификация' },
-  { id: 'estimate' as const, title: 'Смета', shortTitle: 'Смета' },
-  { id: 'water' as const, title: 'Водоснабжение и слив', shortTitle: 'ВК' },
-  { id: 'ventilation' as const, title: 'Вентиляция', shortTitle: 'ОВ' },
-  { id: 'audit' as const, title: 'Аудит проекта', shortTitle: 'Аудит' },
+type WorkspaceSection = 'plan' | 'floors' | 'settings' | 'electrical' | 'board' | 'specification' | 'estimate' | 'water' | 'ventilation' | 'audit';
+
+const workspaceSections: Array<{ id: WorkspaceSection; title: string; shortTitle: string }> = [
+  { id: 'plan', title: 'План и трассы', shortTitle: 'План' },
+  { id: 'floors', title: 'Этажи и варианты', shortTitle: 'Этажи' },
+  { id: 'settings', title: 'Инженерные настройки', shortTitle: 'Настройки' },
+  { id: 'electrical', title: 'Электроснабжение', shortTitle: 'ЭМ' },
+  { id: 'board', title: 'Щиток', shortTitle: 'Щиток' },
+  { id: 'specification', title: 'Спецификация', shortTitle: 'Спецификация' },
+  { id: 'estimate', title: 'Смета', shortTitle: 'Смета' },
+  { id: 'water', title: 'Водоснабжение и слив', shortTitle: 'ВК' },
+  { id: 'ventilation', title: 'Вентиляция', shortTitle: 'ОВ' },
+  { id: 'audit', title: 'Аудит проекта', shortTitle: 'Аудит' },
+];
+
+const gridSteps = [
+  { value: 0.01, label: '1 см' },
+  { value: 0.05, label: '5 см' },
+  { value: 0.1, label: '10 см' },
+  { value: 0, label: 'Свободно' },
 ];
 
 function settingNumber(settings: Project['settings'], key: string, legacyKey: string, fallback: number): number {
@@ -89,6 +117,8 @@ export default function App() {
     notice,
     error,
     loading,
+    history,
+    historyIndex,
     setProject,
     startProject,
     openSavedProject,
@@ -110,6 +140,7 @@ export default function App() {
     select,
     toggleHeatmap,
     setPrintSheet,
+    setNotice,
     setError,
     setLoading,
     updateSetting,
@@ -122,10 +153,13 @@ export default function App() {
     runAutoWater,
     runAutoVentilation,
     runBuildTrunks,
+    runClearRoutes,
     undo,
     redo,
     persistNow,
   } = useStore();
+
+  const [gridStep, setGridStep] = useState(0.05);
 
   const floor = project?.floors.find(candidate => candidate.id === floorId) ?? project?.floors[0];
   const projectCircuits = project?.circuits;
@@ -231,7 +265,6 @@ export default function App() {
     };
   }, [floor, projectCircuits, electricalReport, waterReport, ventilationReport]);
 
-  // Автосохранение текущего проекта с дебаунсом
   useEffect(() => {
     if (!project) return;
     const timer = window.setTimeout(() => {
@@ -240,7 +273,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [project, persistNow]);
 
-  // Горячие клавиши: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const isMac = typeof navigator !== 'undefined' && /MAC/i.test(navigator.platform);
@@ -372,7 +404,7 @@ export default function App() {
           ) : (
             <>
               <div className="eyebrow">ЛОКАЛЬНЫЕ ПРОЕКТЫ</div>
-              <h1>Инженерный план начинается здесь.</h1>
+              <h1>Инженерный<br />план начинается здесь.</h1>
               <p className="intro">Создайте проект с нуля, выберите планировку или продолжите работу с сохранённым проектом.</p>
               <button className="example-button new-project-button" type="button" onClick={() => startProject('blank')}>＋ Новый проект</button>
               <button className="example-button" type="button" onClick={createExample}>Открыть демо-проект <span>↗</span></button>
@@ -433,13 +465,33 @@ export default function App() {
                       <>
                         <button className={tool === 'select' ? 'active' : ''} type="button" onClick={() => setTool('select')}>Выбор</button>
                         <button className={tool === 'wall' ? 'active' : ''} type="button" onClick={() => setTool('wall')}>Стена</button>
+                        <button className={tool === 'room' ? 'active' : ''} type="button" onClick={() => setTool('room')}>Комната</button>
+                        <button className={tool === 'contour' ? 'active' : ''} type="button" onClick={() => setTool('contour')}>Контур</button>
+                        <button className={tool === 'measure' ? 'active' : ''} type="button" onClick={() => setTool('measure')}>Рулетка</button>
+                        <button className={tool === 'delete' ? 'active' : ''} type="button" onClick={() => setTool('delete')}>Снос</button>
                         <button className={tool === 'route' ? 'active' : ''} type="button" onClick={() => setTool('route')}>Трассы</button>
-                        <button className={tool === 'trunk' ? 'active' : ''} type="button" onClick={() => setTool('trunk')}>Редактор магистралей</button>
+                        <button className={tool === 'trunk' ? 'active' : ''} type="button" onClick={() => setTool('trunk')}>Магистрали</button>
                         <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} onClick={() => setCatalogOpen(!catalogOpen)}>Каталог</button>
+                        
+                        <div className="tool-separator" />
+                        
                         <button type="button" onClick={runAutoRoute}>Авторазводка</button>
                         <button type="button" onClick={runBuildTrunks}>Магистрали</button>
                         <button type="button" onClick={runAutoWater}>Автокомплект ВК</button>
                         <button type="button" onClick={runAutoVentilation}>Автокомплект ОВ</button>
+                        <button type="button" onClick={runClearRoutes}>Очистить трассы</button>
+                        
+                        <div className="tool-separator" />
+                        
+                        <label className="grid-step-selector">
+                          <span>Шаг:</span>
+                          <select value={gridStep} onChange={event => setGridStep(Number(event.target.value))}>
+                            {gridSteps.map(step => (
+                              <option key={step.value} value={step.value}>{step.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        
                         <button
                           className={showHeatmap ? 'active' : ''}
                           type="button"
@@ -448,13 +500,22 @@ export default function App() {
                         >
                           🔥
                         </button>
+                        
                         <span>{tool === 'trunk'
                           ? 'Выберите пучок на плане для настройки уровня и состава'
                           : tool === 'route'
                             ? 'Правка трасс и магистралей ЭМ · ВК · ОВ'
-                            : tool === 'place' && placementEntry
-                              ? `Клик по плану: ${placementEntry.label} · Shift — серия · Esc — отмена`
-                              : 'Тяга предметов · колесо — масштаб · Q/E — поворот'}</span>
+                            : tool === 'room'
+                              ? 'Кликайте точки контура комнаты · Enter — завершить'
+                              : tool === 'contour'
+                                ? 'Кликайте точки контура · Enter — завершить'
+                                : tool === 'measure'
+                                  ? 'Кликните начальную и конечную точку для измерения'
+                                  : tool === 'delete'
+                                    ? 'Кликните объект для удаления'
+                                    : tool === 'place' && placementEntry
+                                      ? `Клик по плану: ${placementEntry.label} · Shift — серия · Esc — отмена`
+                                      : 'Тяга предметов · колесо — масштаб · Q/E — поворот'}</span>
                       </>
                     ) : <span>Перетаскивание — орбита · Shift — панорама · колесо — масштаб</span>}
                   </div>
@@ -479,6 +540,7 @@ export default function App() {
                         librarySaved={selectedItemIsInLibrary}
                         routeHeight={routeHeight}
                         routeFillet={routeFillet}
+                        gridStep={gridStep}
                         onPrintSheet={printEngineeringSheet}
                         onSelect={select}
                         onChange={updateFloor}
@@ -487,6 +549,7 @@ export default function App() {
                         showHeatmap={showHeatmap}
                       />
                       <ControlPanel
+                        project={project}
                         floor={floor}
                         circuits={project.circuits}
                         settings={project.settings}
@@ -508,11 +571,7 @@ export default function App() {
                         onAutoWater={runAutoWater}
                         onAutoVent={runAutoVentilation}
                         onBuildTrunks={runBuildTrunks}
-                        onClearRoutes={() => updateFloor(current => ({
-                          ...current,
-                          links: [],
-                          trunks: current.trunks.filter(trunk => trunk.manual),
-                        }))}
+                        onClearRoutes={runClearRoutes}
                       />
                     </div>
                   ) : (
@@ -736,7 +795,7 @@ export default function App() {
                       <p className="empty-rooms">В документе пока нет вытяжных каналов или шахт.</p>
                     )}
                   </div>
-                  <p className="electrical-disclaimer">Расходы по помещениям и диаметры рассчитаны по алгоритмам v43.</p>
+                  <p className="electrical-disclaimer">Расходы по помещениям и диаметры рассчитаны по алгоритмам v43. Использован круглый ПВХ-профиль: исходник содержит каталоги круглых, плоских и гибких каналов, но расчёт обращается к DUCT.sizes/pr без выбора профиля.</p>
                 </section>
               ))}
 
@@ -808,8 +867,11 @@ export default function App() {
                             </small>
                           </div>
                           <div className="floor-management-buttons">
-                            <button type="button" onClick={() => setActiveFloor(projectFloor.id)}>Открыть план</button>
-                            <button type="button" onClick={() => renameFloor(projectFloor.id, projectFloor.name)}>Переименовать</button>
+                            <button type="button" onClick={() => { setActiveFloor(projectFloor.id); setActiveSection('plan'); }}>Открыть план</button>
+                            <button type="button" onClick={() => {
+                              const name = window.prompt('Название этажа', projectFloor.name);
+                              if (name) renameFloor(projectFloor.id, name);
+                            }}>Переименовать</button>
                             <button type="button" disabled={project.floors.length === 1} onClick={() => deleteFloor(projectFloor.id)}>Удалить</button>
                           </div>
                         </article>
@@ -825,10 +887,7 @@ export default function App() {
                     </div>
                     <div className="variant-management-grid">
                       {(['A', 'B'] as const).map(slot => {
-                        const snapshot = project.variants[slot];
-                        const savedAt = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
-                          ? (snapshot as { savedAt?: string }).savedAt
-                          : undefined;
+                        const savedAt = getProjectVariantSavedAt(project, slot);
                         return (
                           <article className="variant-management-card" key={slot}>
                             <div>
@@ -898,6 +957,20 @@ export default function App() {
           )}
         </section>
       </section>
+
+      {project && floor && (
+        <StatusBar
+          auditFindings={auditReport.findings}
+          electrical={electricalReport.calculation}
+          water={waterReport.calculation}
+          ventilation={ventilationReport.calculation}
+          estimate={commercialReport.estimate}
+          onUndo={undo}
+          onRedo={redo}
+          canUndo={historyIndex > 0}
+          canRedo={historyIndex < history.length - 1}
+        />
+      )}
 
       {printSheet && (
         <PrintableEngineeringSheet

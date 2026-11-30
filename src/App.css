@@ -509,3 +509,112 @@
   .catalog-modal-backdrop { padding: 12px; }
   .catalog-modal, .catalog-modal-wide { width: 100%; }
 }
+.status-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 36px;
+  background: #0c1420;
+  border-top: 1px solid #293749;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-size: 13px;
+  color: #9aa8bb;
+  z-index: 100;
+}
+
+.status-metrics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.status-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-label {
+  color: #6b7a8f;
+}
+
+.status-value {
+  color: #e0e6ed;
+  font-weight: 500;
+}
+
+.status-violations {
+  color: #ff6b6b;
+}
+
+.status-separator {
+  color: #4a5568;
+  margin: 0 4px;
+}
+
+.status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-button {
+  background: transparent;
+  border: 1px solid #293749;
+  color: #9aa8bb;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.status-button:hover:not(:disabled) {
+  background: #1a2332;
+  border-color: #3a4a5f;
+  color: #e0e6ed;
+}
+
+.status-button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* Отступ для контента, чтобы StatusBar не перекрывал */
+.app-shell {
+  padding-bottom: 36px;
+}
+
+.tool-separator {
+  width: 1px;
+  height: 24px;
+  background: #293749;
+  margin: 0 4px;
+}
+
+.grid-step-selector {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #9aa8bb;
+  font-size: 10px;
+}
+
+.grid-step-selector select {
+  padding: 5px 8px;
+  border: 1px solid #293749;
+  border-radius: 5px;
+  background: #111a27;
+  color: #d3e2ef;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.grid-step-selector select:hover {
+  border-color: #3a8778;
+}

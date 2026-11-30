@@ -86,10 +86,7 @@ interface ElectroplanState {
 
   // ===== Actions: пол =====
   setActiveFloor: (floorId: string) => void;
-  updateFloor: (
-    update: (floor: Floor) => Floor,
-    options?: { skipHistory?: boolean },
-  ) => void;
+  updateFloor: (update: (floor: Floor) => Floor) => void;
   createFloor: (copyLayout: boolean) => void;
   renameFloor: (floorId: string, name: string) => void;
   deleteFloor: (floorId: string) => void;
@@ -135,6 +132,26 @@ interface ElectroplanState {
   // ===== Вспомогательное =====
   getActiveFloor: () => Floor | null;
   persistNow: () => void;
+}
+
+function readSavedProjectsFromStorage(): Project[] {
+  try {
+    const contents = window.localStorage.getItem(PROJECT_STORAGE_KEY);
+    if (!contents) return [];
+    const parsed: unknown = JSON.parse(contents);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((raw: unknown) => {
+        try {
+          return migrateProject(raw) as Project;
+        } catch {
+          return null;
+        }
+      })
+      .filter((p): p is Project => p !== null);
+  } catch {
+    return [];
+  }
 }
 
 function writeSavedProjectsToStorage(projects: Project[]): void {
@@ -269,7 +286,7 @@ export const useStore = create<ElectroplanState>()(
         // ===== Пол =====
         setActiveFloor: (floorId) => set({ floorId, selected: null }),
 
-        updateFloor: (update, options) => {
+        updateFloor: (update) => {
           const { project, floorId } = get();
           if (!project) return;
           set({
@@ -281,9 +298,7 @@ export const useStore = create<ElectroplanState>()(
               ),
             },
           });
-          if (!options?.skipHistory) {
-            get().pushHistory();
-          }
+          get().pushHistory();
         },
 
         createFloor: (copyLayout) => {
