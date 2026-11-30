@@ -86,7 +86,10 @@ interface ElectroplanState {
 
   // ===== Actions: пол =====
   setActiveFloor: (floorId: string) => void;
-  updateFloor: (update: (floor: Floor) => Floor) => void;
+  updateFloor: (
+    update: (floor: Floor) => Floor,
+    options?: { skipHistory?: boolean },
+  ) => void;
   createFloor: (copyLayout: boolean) => void;
   renameFloor: (floorId: string, name: string) => void;
   deleteFloor: (floorId: string) => void;
@@ -266,7 +269,7 @@ export const useStore = create<ElectroplanState>()(
         // ===== Пол =====
         setActiveFloor: (floorId) => set({ floorId, selected: null }),
 
-        updateFloor: (update) => {
+        updateFloor: (update, options) => {
           const { project, floorId } = get();
           if (!project) return;
           set({
@@ -278,7 +281,9 @@ export const useStore = create<ElectroplanState>()(
               ),
             },
           });
-          get().pushHistory();
+          if (!options?.skipHistory) {
+            get().pushHistory();
+          }
         },
 
         createFloor: (copyLayout) => {

@@ -52,7 +52,10 @@ type Props = {
   routeFillet: number;
   onPrintSheet: (system: PrintSystem) => void;
   onSelect: (selection: Selection) => void;
-  onChange: (update: (floor: Floor) => Floor) => void;
+  onChange: (
+    update: (floor: Floor) => Floor,
+    options?: { skipHistory?: boolean },
+  ) => void;
   onCancelPlacement: () => void;
   onSaveToLibrary: (item: Item) => void;
   showHeatmap?: boolean;
@@ -393,7 +396,12 @@ export default function Plan2D({
         : floor.ventNodes.filter(node => node.type !== 'supply' && node.shaftId && !attachedMemberIds.has(node.id))
           .map(node => ({ id: node.id, label: trunkMemberName(node.id) }));
 
-  function updateRoute(route: RoutePath, points: RoutePoint[]) {
+  function updateRoute(
+    route: RoutePath,
+    points: RoutePoint[],
+    skipHistory = false,
+  ) {
+    const historyOptions = skipHistory ? { skipHistory: true } : undefined;
     onChange(current => {
       if (route.kind === 'link') {
         return {
@@ -431,7 +439,7 @@ export default function Plan2D({
         ...current,
         ventNodes: current.ventNodes.map(node => node.id === route.id ? { ...node, waypoints: points } : node),
       };
-    });
+    }, historyOptions);
   }
 
   function pointerDown(event: React.PointerEvent<SVGSVGElement>) {
@@ -586,7 +594,7 @@ export default function Plan2D({
       updateRoute(gesture.route, moveRouteVertex(gesture.points, gesture.index, {
         x: snap(point.x),
         y: snap(point.y),
-      }));
+      }), true);
       return;
     }
     if (gesture.kind === 'move-route-segment') {
@@ -595,6 +603,7 @@ export default function Plan2D({
       updateRoute(
         gesture.route,
         moveRouteSegment(gesture.points, gesture.index, gesture.horizontal, delta),
+        true,
       );
       return;
     }
@@ -624,13 +633,13 @@ export default function Plan2D({
                 : point),
             }
             : node),
-        }));
+        }), { skipHistory: true });
       }
     } else if (gesture.kind === 'move-node') {
       onChange(current => ({
         ...current,
         nodes: current.nodes.map(node => node.id === gesture.id ? { ...node, x, y } : node),
-      }));
+      }), { skipHistory: true });
     } else if (gesture.kind === 'move-water') {
       onChange(current => ({
         ...current,
@@ -641,7 +650,7 @@ export default function Plan2D({
           waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
           drainWaypoints: node.drainWaypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
         } : node),
-      }));
+      }), { skipHistory: true });
     } else if (gesture.kind === 'move-vent') {
       onChange(current => ({
         ...current,
@@ -651,7 +660,7 @@ export default function Plan2D({
           y,
           waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
         } : node),
-      }));
+      }), { skipHistory: true });
     } else {
       onChange(current => ({
         ...current,
@@ -664,7 +673,7 @@ export default function Plan2D({
               : point),
           }
           : node),
-      }));
+      }), { skipHistory: true });
     }
   }
 
@@ -696,6 +705,7 @@ export default function Plan2D({
         hostId: host?.id,
       };
       setPlacementMessage('');
+      // БЕЗ { skipHistory: true } — это запишет состояние после жеста в историю
       onChange(current => ({
         ...current,
         items: current.items.map(candidate => candidate.id === gesture.id ? updated : candidate),
@@ -734,6 +744,7 @@ export default function Plan2D({
       kind: 'part',
       height: 2.7,
     };
+    // БЕЗ { skipHistory: true } — создание стены это одно действие
     onChange(current => ({ ...current, walls: [...current.walls, wall] }));
     onSelect({ kind: 'wall', id: wall.id });
   }
