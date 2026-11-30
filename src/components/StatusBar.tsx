@@ -20,7 +20,7 @@ export default function StatusBar({
   auditFindings,
   electrical,
   water,
-  ventilation,
+  ventilation: ventilationReport,
   estimate,
   onUndo,
   onRedo,
@@ -33,7 +33,7 @@ export default function StatusBar({
 
   const power = electrical ? (electrical.apartmentDemandPower / 1000).toFixed(1) : '0.0';
   const waterFlow = water ? (water.coldFlow + water.hotFlow).toFixed(1) : '0.0';
-  const ventilation = ventilation ? ventilation.totalExhaust.toString() : '0';
+  const ventFlow = ventilationReport ? ventilationReport.totalExhaust.toString() : '0';
   const cost = estimate ? (estimate.total / 1000).toFixed(1) : '0.0';
 
   return (
@@ -58,7 +58,7 @@ export default function StatusBar({
         </span>
         <span className="status-item">
           <span className="status-label">Вентиляция:</span>
-          <span className="status-value">{ventilation} м³/ч</span>
+          <span className="status-value">{ventFlow} м³/ч</span>
         </span>
         <span className="status-separator">·</span>
         <span className="status-item">

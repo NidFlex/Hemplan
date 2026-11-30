@@ -21,7 +21,7 @@ type Selection =
   | { kind: 'room'; id: string }
   | null;
 
-type Tool = 'select' | 'wall' | 'route' | 'trunk' | 'place';
+type Tool = 'select' | 'wall' | 'room' | 'contour' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 
 type Props = {
   floor: Floor;

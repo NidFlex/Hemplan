@@ -655,11 +655,11 @@ export default function Plan2D({
       );
       return;
     }
-    const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
-    const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
     if (gesture.kind === 'move-item') {
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
+      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
+      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       const result = resolveItemMove(floor, item, { x, y });
       setPlacementMessage(result.ok ? '' : 'Перемещение заблокировано: столкновение со стеной или предметом');
       if (result.ok) {
@@ -684,11 +684,15 @@ export default function Plan2D({
         }), { skipHistory: true });
       }
     } else if (gesture.kind === 'move-node') {
+      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
+      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         nodes: current.nodes.map(node => node.id === gesture.id ? { ...node, x, y } : node),
       }), { skipHistory: true });
     } else if (gesture.kind === 'move-water') {
+      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
+      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         waterNodes: current.waterNodes.map(node => node.id === gesture.id ? {
@@ -700,6 +704,8 @@ export default function Plan2D({
         } : node),
       }), { skipHistory: true });
     } else if (gesture.kind === 'move-vent') {
+      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
+      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         ventNodes: current.ventNodes.map(node => node.id === gesture.id ? {
@@ -709,7 +715,9 @@ export default function Plan2D({
           waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
         } : node),
       }), { skipHistory: true });
-    } else {
+    } else if (gesture.kind === 'move-shaft') {
+      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
+      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         shafts: current.shafts.map(shaft => shaft.id === gesture.id ? { ...shaft, x, y } : shaft),

@@ -39,7 +39,7 @@ export type WorkspaceSection =
   | 'ventilation'
   | 'audit';
 
-export type Tool = 'select' | 'wall' | 'route' | 'trunk' | 'place';
+export type Tool = 'select' | 'wall' | 'room' | 'contour' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 export type PlanView = '2d' | '3d';
 
 const PROJECT_STORAGE_KEY = 'electroplan:projects:v1';
@@ -132,26 +132,6 @@ interface ElectroplanState {
   // ===== Вспомогательное =====
   getActiveFloor: () => Floor | null;
   persistNow: () => void;
-}
-
-function readSavedProjectsFromStorage(): Project[] {
-  try {
-    const contents = window.localStorage.getItem(PROJECT_STORAGE_KEY);
-    if (!contents) return [];
-    const parsed: unknown = JSON.parse(contents);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((raw: unknown) => {
-        try {
-          return migrateProject(raw) as Project;
-        } catch {
-          return null;
-        }
-      })
-      .filter((p): p is Project => p !== null);
-  } catch {
-    return [];
-  }
 }
 
 function writeSavedProjectsToStorage(projects: Project[]): void {

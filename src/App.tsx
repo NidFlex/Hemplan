@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from './state/store';
-import Plan2D, { type Selection } from './components/Plan2D';
+import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
 import CatalogPanel from './components/CatalogPanel';
 import ControlPanel from './components/ControlPanel';
@@ -10,31 +10,14 @@ import EstimatePanel from './components/EstimatePanel';
 import SpecificationPanel from './components/SpecificationPanel';
 import PrintableEngineeringSheet from './components/PrintableEngineeringSheet';
 import { auditProject, type AuditFinding } from './domain/audit';
-import { cabinetLibraryEntry, type CabinetModule } from './domain/cabinet';
 import { buildSpecification, calculateProjectEstimate, type ProjectEstimate, type SpecificationRow } from './domain/commercial';
-import type { CatalogEntry } from './domain/catalog';
-import { saveItemToProjectLibrary } from './domain/project-library';
 import { buildRooms } from './domain/geometry';
 import { calculateElectrical, type ElectricalCalculation } from './domain/electrical';
-import { autoVentilationNodes, autoWaterNodes } from './domain/engineering';
-import { migrateProject } from './domain/migrations';
-import { autoLinkFloor } from './domain/network';
-import { createProjectFromTemplate, projectTemplates, type ProjectTemplateId } from './domain/project-templates';
-import {
-  addProjectFloor,
-  getProjectVariantSavedAt,
-  removeProjectFloor,
-  renameProjectFloor,
-  restoreProjectVariant,
-  saveProjectVariant,
-  type ProjectVariantSlot,
-} from './domain/project-workflows';
-import { createStarterProject } from './domain/seed';
-import { buildTrunks } from './domain/trunks';
-import { createPrintSheetData, printablePlanSvg, type PrintSheetData, type PrintSystem } from './domain/print-sheets';
+import { getProjectVariantSavedAt } from './domain/project-workflows';
+import { createPrintSheetData, printablePlanSvg, type PrintSystem } from './domain/print-sheets';
 import { calculateWater, type WaterCalculation } from './domain/water';
 import { calculateVentilation, type VentilationCalculation } from './domain/ventilation';
-import type { Floor, Item, Project } from './domain/types';
+import type { Project } from './domain/types';
 import './App.css';
 
 type WorkspaceSection = 'plan' | 'floors' | 'settings' | 'electrical' | 'board' | 'specification' | 'estimate' | 'water' | 'ventilation' | 'audit';
@@ -140,7 +123,6 @@ export default function App() {
     select,
     toggleHeatmap,
     setPrintSheet,
-    setNotice,
     setError,
     setLoading,
     updateSetting,
@@ -549,7 +531,6 @@ export default function App() {
                         showHeatmap={showHeatmap}
                       />
                       <ControlPanel
-                        project={project}
                         floor={floor}
                         circuits={project.circuits}
                         settings={project.settings}
@@ -652,7 +633,7 @@ export default function App() {
                     <table className="electrical-table">
                       <thead><tr><th>Группа</th><th>Нагрузка / ток</th><th>Кабель</th><th>Длина</th><th>ΔU</th><th>Ik</th><th>Аппарат</th></tr></thead>
                       <tbody>
-                        {electricalReport.calculation.circuits.map(result => (
+                        {electricalReport.calculation.circuits.map((result: ElectricalCalculation['circuits'][number]) => (
                           <tr key={result.circuit.id}>
                             <th scope="row">{result.circuit.tag} · {result.circuit.name}</th>
                             <td>{result.installedPower.toLocaleString('ru-RU')} Вт / {result.current.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} А</td>
@@ -711,7 +692,7 @@ export default function App() {
                     <table className="electrical-table">
                       <thead><tr><th>Прибор</th><th>Труба / скорость</th><th>Потеря напора</th><th>Слив Ø / длина</th><th>Перепад</th><th>Проверка</th></tr></thead>
                       <tbody>
-                        {waterReport.calculation.fixtures.map(result => (
+                        {waterReport.calculation.fixtures.map((result: WaterCalculation['fixtures'][number]) => (
                           <tr key={result.node.id}>
                             <th scope="row">{result.name}</th>
                             <td>Ø{result.pipeDiameter} · {result.velocity.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} м/с</td>
@@ -751,7 +732,7 @@ export default function App() {
                     <table className="electrical-table">
                       <thead><tr><th>Помещение</th><th>Площадь / объём</th><th>Норма</th><th>Вытяжка / приток</th><th>Кратность</th><th>Статус</th></tr></thead>
                       <tbody>
-                        {ventilationReport.calculation.rooms.map(room => (
+                        {ventilationReport.calculation.rooms.map((room: VentilationCalculation['rooms'][number]) => (
                           <tr key={room.roomId}>
                             <th scope="row">{room.name}</th>
                             <td>{room.area.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} м² / {room.volume.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} м³</td>
@@ -771,7 +752,7 @@ export default function App() {
                     <table className="electrical-table">
                       <thead><tr><th>Узел / шахта</th><th>Расход</th><th>Диаметр</th><th>Скорость</th><th>Длина / потери</th><th>Статус</th></tr></thead>
                       <tbody>
-                        {ventilationReport.calculation.ducts.map(duct => (
+                        {ventilationReport.calculation.ducts.map((duct: VentilationCalculation['ducts'][number]) => (
                           <tr key={duct.node.id}>
                             <th scope="row">{duct.node.note || duct.node.type}{duct.shaft ? ` · ${duct.shaft.label}` : ''}</th>
                             <td>{duct.flow} м³/ч</td>
@@ -781,7 +762,7 @@ export default function App() {
                             <td>{duct.withinVelocityLimit ? 'Скорость в пределах модели' : 'Скорость выше лимита'}</td>
                           </tr>
                         ))}
-                        {ventilationReport.calculation.shafts.map(result => (
+                        {ventilationReport.calculation.shafts.map((result: VentilationCalculation['shafts'][number]) => (
                           <tr key={result.shaft.id}>
                             <th scope="row">{result.shaft.label}</th>
                             <td>{result.flow} / {result.capacity} м³/ч</td>
@@ -826,7 +807,7 @@ export default function App() {
                           <p><strong>Критерий:</strong> {finding.norm}</p>
                           {finding.rows.length > 0 && (
                             <ul>
-                              {finding.rows.map((row, index) => (
+                              {finding.rows.map((row: AuditFinding['rows'][number], index: number) => (
                                 <li key={`${row.label}-${index}`}>
                                   <span>{row.label}</span>
                                   <span>{row.value} · {row.status === 'fail' ? 'ошибка' : row.status === 'warn' ? 'проверить' : row.status === 'info' ? 'справочно' : 'норма'}</span>
