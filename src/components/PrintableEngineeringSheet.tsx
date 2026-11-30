@@ -1,3 +1,4 @@
+// src/components/PrintableEngineeringSheet.tsx — файл целиком, downloadSvg присутствует и подключена к кнопке
 import { useRef, useState } from 'react';
 import { printSheetLegend, type PrintSheetData } from '../domain/print-sheets';
 
@@ -45,7 +46,7 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
       pageCanvas.width = canvas.width;
 
       const safeName = data.projectName
-        .replace(/[<>:"/\\|?*]/g, '_')
+        .replace(/[<>:"/|?*]/g, '_')
         .split('')
         .filter(character => character.charCodeAt(0) >= 32)
         .join('')
@@ -77,6 +78,22 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
     }
   }
 
+  function downloadSvg() {
+    const standalone = planSvg.includes('xmlns')
+      ? planSvg
+      : planSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${standalone}`], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    const safeName = data.projectName.replace(/[<>:"/\\|?*]/g, '_').trim() || 'electroplan';
+    anchor.href = url;
+    anchor.download = `${safeName}-${data.system}.svg`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setExportError(null);
+    setExportMessage('SVG создан и отправлен в загрузки браузера.');
+  }
+
   return (
     <div className="engineering-sheet-dialog" role="dialog" aria-modal="true" aria-label={data.title}>
       <div className="engineering-sheet-toolbar">
@@ -86,6 +103,7 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
           <button type="button" onClick={downloadPdf} disabled={exporting}>
             {exporting ? 'Создаётся PDF…' : 'Скачать PDF'}
           </button>
+          <button type="button" onClick={downloadSvg}>Скачать SVG</button>
           <button type="button" onClick={onClose} aria-label="Закрыть лист">Закрыть</button>
         </div>
       </div>
