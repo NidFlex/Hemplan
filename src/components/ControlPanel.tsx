@@ -34,6 +34,7 @@ type Props = {
   routeHeight: number;
   routeFillet: number;
   showHeatmap: boolean;
+  planView: '2d' | '3d'; // <-- Добавлен для условного рендера 3D настроек
   onSelect: (selection: Selection) => void;
   onChange: (update: (floor: Floor) => Floor) => void;
   onUpdateSetting: (key: string, value: string | number | boolean) => void;
@@ -55,6 +56,7 @@ export default function ControlPanel({
   settings,
   selected,
   showHeatmap,
+  planView, // <-- Деструктурируем новый проп
   onChange,
   onUpdateSetting,
   onToggleHeatmap,
@@ -69,7 +71,7 @@ export default function ControlPanel({
   const [cabinetOpen, setCabinetOpen] = useState(false);
   const [cabinetInitial, setCabinetInitial] = useState<CabinetModule | undefined>(undefined);
 
-  // Чтение настроек физики из project.settings с дефолтными значениями
+  // Чтение настроек физики
   const physics = {
     wallsSolid: Boolean(settings['physics.wallsSolid'] ?? true),
     wallMagnet: Boolean(settings['physics.wallMagnet'] ?? true),
@@ -77,6 +79,25 @@ export default function ControlPanel({
     surfaceSnap: Boolean(settings['physics.surfaceSnap'] ?? false),
     magnetThreshold: Number(settings['physics.magnetThreshold'] ?? 0.08),
     wallGap: Number(settings['physics.wallGap'] ?? 0.02),
+  };
+
+  // Чтение настроек 3D-сцены
+  const scene3d = {
+    scale: Number(settings['scene3d.scale'] ?? 100),
+    rotation: Number(settings['scene3d.rotation'] ?? 35),
+    tilt: Number(settings['scene3d.tilt'] ?? 58),
+    wallHeight: Number(settings['scene3d.wallHeight'] ?? 2.7),
+    cutaway: Number(settings['scene3d.cutaway'] ?? 16),
+    heightSpread: Number(settings['scene3d.heightSpread'] ?? 0),
+    glow: Number(settings['scene3d.glow'] ?? 55),
+    flowSpeed: Number(settings['scene3d.flowSpeed'] ?? 1.0),
+    trunkThickness: Number(settings['scene3d.trunkThickness'] ?? 2),
+    quality: String(settings['scene3d.quality'] ?? 'balanced'),
+    cutNearWalls: Boolean(settings['scene3d.cutNearWalls'] ?? false),
+    grid: Boolean(settings['scene3d.grid'] ?? true),
+    shadows: Boolean(settings['scene3d.shadows'] ?? true),
+    wireframe: Boolean(settings['scene3d.wireframe'] ?? false),
+    dimensions: Boolean(settings['scene3d.dimensions'] ?? true),
   };
 
   const selectedItem = selected?.kind === 'item' ? floor.items.find(i => i.id === selected.id) : null;
@@ -88,7 +109,7 @@ export default function ControlPanel({
   const selectedOpening = selected?.kind === 'opening' ? floor.openings.find(o => o.id === selected.id) : null;
   const selectedTrunk = selected?.kind === 'trunk' ? floor.trunks.find(t => t.id === selected.id) : null;
 
-  const wallHeight = typeof settings.wallHeight === 'number' ? settings.wallHeight : 2.7;
+  const globalWallHeight = typeof settings.wallHeight === 'number' ? settings.wallHeight : 2.7;
   const filletRadius = typeof settings.filletRadius === 'number' ? settings.filletRadius : 0.12;
 
   function handleSaveCabinet(module: CabinetModule) {
@@ -111,7 +132,7 @@ export default function ControlPanel({
         { x: item.x, y: item.y },
         {
           magnet: physics.wallMagnet,
-          alignToWall: physics.wallsSolid, // Используем wallsSolid как флаг "прижимать к стене"
+          alignToWall: physics.wallsSolid,
           magnetDistance: physics.magnetThreshold,
           wallGap: physics.wallGap,
         },
@@ -141,6 +162,35 @@ export default function ControlPanel({
       return { ...item, x: result.x, y: result.y, rot: result.rot };
     });
     onChange(current => ({ ...current, items: updatedItems }));
+  }
+
+  // Сброс настроек 3D к дефолтным значениям
+  function resetScene3D() {
+    onUpdateSetting('scene3d.scale', 100);
+    onUpdateSetting('scene3d.rotation', 35);
+    onUpdateSetting('scene3d.tilt', 58);
+    onUpdateSetting('scene3d.wallHeight', 2.7);
+    onUpdateSetting('scene3d.cutaway', 16);
+    onUpdateSetting('scene3d.heightSpread', 0);
+    onUpdateSetting('scene3d.glow', 55);
+    onUpdateSetting('scene3d.flowSpeed', 1.0);
+    onUpdateSetting('scene3d.trunkThickness', 2);
+    onUpdateSetting('scene3d.quality', 'balanced');
+    onUpdateSetting('scene3d.cutNearWalls', false);
+    onUpdateSetting('scene3d.grid', true);
+    onUpdateSetting('scene3d.shadows', true);
+    onUpdateSetting('scene3d.wireframe', false);
+    onUpdateSetting('scene3d.dimensions', true);
+  }
+
+  // Экспорт текущего кадра 3D в PNG
+  function exportFrame() {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas.plan-3d-canvas');
+    if (!canvas) return;
+    const link = document.createElement('a');
+    link.download = `electroplan-3d-${Date.now()}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
   }
 
   return (
@@ -209,6 +259,176 @@ export default function ControlPanel({
           <button type="button" onClick={spreadItems}>Разнести</button>
         </div>
       </div>
+
+      {/* ===== НАСТРОЙКИ 3D-СЦЕНЫ ===== */}
+      {planView === '3d' && (
+        <div className="control-section">
+          <strong>НАСТРОЙКИ 3D-СЦЕНЫ</strong>
+          <label>
+            <span>Масштаб (%)</span>
+            <input
+              type="range"
+              min="50"
+              max="200"
+              step="1"
+              value={scene3d.scale}
+              onChange={event => onUpdateSetting('scene3d.scale', Number(event.target.value))}
+            />
+            <strong>{scene3d.scale}</strong>
+          </label>
+          <label>
+            <span>Поворот (°)</span>
+            <input
+              type="range"
+              min="0"
+              max="360"
+              step="1"
+              value={scene3d.rotation}
+              onChange={event => onUpdateSetting('scene3d.rotation', Number(event.target.value))}
+            />
+            <strong>{scene3d.rotation}</strong>
+          </label>
+          <label>
+            <span>Наклон (°)</span>
+            <input
+              type="range"
+              min="25"
+              max="78"
+              step="1"
+              value={scene3d.tilt}
+              onChange={event => onUpdateSetting('scene3d.tilt', Number(event.target.value))}
+            />
+            <strong>{scene3d.tilt}</strong>
+          </label>
+          <label>
+            <span>Высота стен (м)</span>
+            <input
+              type="range"
+              min="2.4"
+              max="4"
+              step="0.1"
+              value={scene3d.wallHeight}
+              onChange={event => onUpdateSetting('scene3d.wallHeight', Number(event.target.value))}
+            />
+            <strong>{scene3d.wallHeight.toFixed(1)}</strong>
+          </label>
+          <label>
+            <span>Срез передних стен (см)</span>
+            <input
+              type="range"
+              min="0"
+              max="30"
+              step="1"
+              value={scene3d.cutaway}
+              onChange={event => onUpdateSetting('scene3d.cutaway', Number(event.target.value))}
+            />
+            <strong>{scene3d.cutaway}</strong>
+          </label>
+          <label>
+            <span>Разнос по высоте (%)</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={scene3d.heightSpread}
+              onChange={event => onUpdateSetting('scene3d.heightSpread', Number(event.target.value))}
+            />
+            <strong>{scene3d.heightSpread}</strong>
+          </label>
+          <label>
+            <span>Свечение трасс (%)</span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={scene3d.glow}
+              onChange={event => onUpdateSetting('scene3d.glow', Number(event.target.value))}
+            />
+            <strong>{scene3d.glow}</strong>
+          </label>
+          <label>
+            <span>Скорость потоков (×)</span>
+            <input
+              type="range"
+              min="0.5"
+              max="2.0"
+              step="0.1"
+              value={scene3d.flowSpeed}
+              onChange={event => onUpdateSetting('scene3d.flowSpeed', Number(event.target.value))}
+            />
+            <strong>{scene3d.flowSpeed.toFixed(1)}</strong>
+          </label>
+          <label>
+            <span>Толщина трасс (px)</span>
+            <input
+              type="range"
+              min="1"
+              max="5"
+              step="1"
+              value={scene3d.trunkThickness}
+              onChange={event => onUpdateSetting('scene3d.trunkThickness', Number(event.target.value))}
+            />
+            <strong>{scene3d.trunkThickness}</strong>
+          </label>
+          <label>
+            <span>Качество рендера</span>
+            <select
+              value={scene3d.quality}
+              onChange={event => onUpdateSetting('scene3d.quality', event.target.value)}
+            >
+              <option value="fast">Быстрое</option>
+              <option value="balanced">Сбалансированное</option>
+              <option value="high">Высокое</option>
+            </select>
+          </label>
+          <label className="control-toggle">
+            <input
+              type="checkbox"
+              checked={scene3d.cutNearWalls}
+              onChange={event => onUpdateSetting('scene3d.cutNearWalls', event.target.checked)}
+            />
+            <span>Срезать стены у камеры</span>
+          </label>
+          <label className="control-toggle">
+            <input
+              type="checkbox"
+              checked={scene3d.grid}
+              onChange={event => onUpdateSetting('scene3d.grid', event.target.checked)}
+            />
+            <span>Сетка</span>
+          </label>
+          <label className="control-toggle">
+            <input
+              type="checkbox"
+              checked={scene3d.shadows}
+              onChange={event => onUpdateSetting('scene3d.shadows', event.target.checked)}
+            />
+            <span>Тени</span>
+          </label>
+          <label className="control-toggle">
+            <input
+              type="checkbox"
+              checked={scene3d.wireframe}
+              onChange={event => onUpdateSetting('scene3d.wireframe', event.target.checked)}
+            />
+            <span>Каркас / wireframe</span>
+          </label>
+          <label className="control-toggle">
+            <input
+              type="checkbox"
+              checked={scene3d.dimensions}
+              onChange={event => onUpdateSetting('scene3d.dimensions', event.target.checked)}
+            />
+            <span>Размеры и подписи</span>
+          </label>
+          <div className="control-buttons">
+            <button type="button" onClick={resetScene3D}>Сброс</button>
+            <button type="button" onClick={exportFrame}>Кадр (PNG)</button>
+          </div>
+        </div>
+      )}
 
       {/* ===== ИНСПЕКТОР ОБЪЕКТА ===== */}
       <div className="control-section">
@@ -789,10 +1009,10 @@ export default function ControlPanel({
             min="2.4"
             max="4"
             step="0.01"
-            value={wallHeight}
+            value={globalWallHeight}
             onChange={event => onUpdateSetting('wallHeight', Number(event.target.value))}
           />
-          <strong>{wallHeight.toFixed(2)}</strong>
+          <strong>{globalWallHeight.toFixed(2)}</strong>
         </label>
         <label>
           <span>Радиус изгиба трасс (см)</span>

@@ -205,7 +205,7 @@ export default function App() {
     error: string | null;
   } => {
     if (!floor || !projectSettings || !electricalReport.calculation ||
-        !waterReport.calculation || !ventilationReport.calculation) {
+      !waterReport.calculation || !ventilationReport.calculation) {
       return {
         specification: [],
         estimate: null,
@@ -232,7 +232,7 @@ export default function App() {
 
   const auditReport = useMemo((): { findings: AuditFinding[]; error: string | null } => {
     if (!floor || !projectCircuits || !electricalReport.calculation ||
-        !waterReport.calculation || !ventilationReport.calculation) {
+      !waterReport.calculation || !ventilationReport.calculation) {
       return {
         findings: [],
         error: electricalReport.error ?? waterReport.error ?? ventilationReport.error,
@@ -454,17 +454,17 @@ export default function App() {
                         <button className={tool === 'route' ? 'active' : ''} type="button" onClick={() => setTool('route')}>Трассы</button>
                         <button className={tool === 'trunk' ? 'active' : ''} type="button" onClick={() => setTool('trunk')}>Магистрали</button>
                         <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} onClick={() => setCatalogOpen(!catalogOpen)}>Каталог</button>
-                        
+
                         <div className="tool-separator" />
-                        
+
                         <button type="button" onClick={runAutoRoute}>Авторазводка</button>
                         <button type="button" onClick={runBuildTrunks}>Магистрали</button>
                         <button type="button" onClick={runAutoWater}>Автокомплект ВК</button>
                         <button type="button" onClick={runAutoVentilation}>Автокомплект ОВ</button>
                         <button type="button" onClick={runClearRoutes}>Очистить трассы</button>
-                        
+
                         <div className="tool-separator" />
-                        
+
                         <label className="grid-step-selector">
                           <span>Шаг:</span>
                           <select value={gridStep} onChange={event => setGridStep(Number(event.target.value))}>
@@ -473,7 +473,7 @@ export default function App() {
                             ))}
                           </select>
                         </label>
-                        
+
                         <button
                           className={showHeatmap ? 'active' : ''}
                           type="button"
@@ -482,7 +482,7 @@ export default function App() {
                         >
                           🔥
                         </button>
-                        
+
                         <span>{tool === 'trunk'
                           ? 'Выберите пучок на плане для настройки уровня и состава'
                           : tool === 'route'
@@ -540,6 +540,7 @@ export default function App() {
                         routeHeight={routeHeight}
                         routeFillet={routeFillet}
                         showHeatmap={showHeatmap}
+                        planView={planView}
                         onSelect={select}
                         onChange={updateFloor}
                         onUpdateSetting={updateSetting}
@@ -556,7 +557,14 @@ export default function App() {
                       />
                     </div>
                   ) : (
-                    <Plan3D floor={floor} selected={selected} routeHeight={routeHeight} onSelect={select} />
+                    <Plan3D
+                      floor={floor}
+                      selected={selected}
+                      routeHeight={routeHeight}
+                      settings={project.settings}
+                      onUpdateSetting={updateSetting}
+                      onSelect={select}
+                    />
                   )}
                 </>
               )}

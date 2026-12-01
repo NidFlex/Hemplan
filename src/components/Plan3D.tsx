@@ -10,6 +10,8 @@ type Props = {
   floor: Floor;
   selected: Selection;
   routeHeight: number;
+  settings: Record<string, unknown>;
+  onUpdateSetting: (key: string, value: string | number | boolean) => void;
   onSelect: (selection: Selection) => void;
 };
 
@@ -19,12 +21,24 @@ type Gesture = { x: number; y: number; camera: Camera3D; moved: boolean; pan: bo
 type CameraState = Camera3D & { floorId: string };
 type Bounds = { x: number; y: number; width: number; height: number };
 type Point3 = Pt & { z: number };
-type ViewLayers = {
+
+type Scene3DSettings = {
+  scale: number;
+  rotation: number;
+  tilt: number;
+  wallHeight: number;
+  cutaway: number;
+  heightSpread: number;
+  glow: number;
+  flowSpeed: number;
+  trunkThickness: number;
+  quality: string;
+  cutNearWalls: boolean;
   grid: boolean;
-  dimensions: boolean;
-  furniture: boolean;
   shadows: boolean;
   wireframe: boolean;
+  dimensions: boolean;
+  furniture: boolean;
   flow: boolean;
   electrical: boolean;
   water: boolean;
@@ -32,18 +46,31 @@ type ViewLayers = {
   ventilation: boolean;
 };
 
-const layerOptions: Array<[keyof ViewLayers, string]> = [
-  ['grid', 'Сетка'],
-  ['dimensions', 'Размеры и подписи'],
-  ['furniture', 'Мебель и техника'],
-  ['shadows', 'Тени'],
-  ['wireframe', 'Каркас / wireframe'],
-  ['flow', 'Анимация потоков'],
-  ['electrical', 'Электрика'],
-  ['water', 'Водопровод ХВ / ГВ'],
-  ['drain', 'Канализация'],
-  ['ventilation', 'Вентиляция'],
-];
+function readScene3D(settings: Record<string, unknown>): Scene3DSettings {
+  return {
+    scale: Number(settings['scene3d.scale'] ?? 100),
+    rotation: Number(settings['scene3d.rotation'] ?? 35),
+    tilt: Number(settings['scene3d.tilt'] ?? 58),
+    wallHeight: Number(settings['scene3d.wallHeight'] ?? 2.7),
+    cutaway: Number(settings['scene3d.cutaway'] ?? 16),
+    heightSpread: Number(settings['scene3d.heightSpread'] ?? 0),
+    glow: Number(settings['scene3d.glow'] ?? 55),
+    flowSpeed: Number(settings['scene3d.flowSpeed'] ?? 1.0),
+    trunkThickness: Number(settings['scene3d.trunkThickness'] ?? 2),
+    quality: String(settings['scene3d.quality'] ?? 'balanced'),
+    cutNearWalls: Boolean(settings['scene3d.cutNearWalls'] ?? false),
+    grid: Boolean(settings['scene3d.grid'] ?? true),
+    shadows: Boolean(settings['scene3d.shadows'] ?? true),
+    wireframe: Boolean(settings['scene3d.wireframe'] ?? false),
+    dimensions: Boolean(settings['scene3d.dimensions'] ?? true),
+    furniture: Boolean(settings['scene3d.furniture'] ?? true),
+    flow: Boolean(settings['scene3d.flow'] ?? true),
+    electrical: Boolean(settings['scene3d.electrical'] ?? true),
+    water: Boolean(settings['scene3d.water'] ?? true),
+    drain: Boolean(settings['scene3d.drain'] ?? true),
+    ventilation: Boolean(settings['scene3d.ventilation'] ?? true),
+  };
+}
 
 const colors = {
   floor: '#172233',
@@ -146,7 +173,14 @@ function isSelected(selected: Selection, kind: NonNullable<Selection>['kind'], i
   return selected?.kind === kind && selected.id === id;
 }
 
-export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props) {
+export default function Plan3D({
+  floor,
+  selected,
+  routeHeight,
+  settings,
+  onUpdateSetting,
+  onSelect,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hitsRef = useRef<Hit[]>([]);
   const gestureRef = useRef<Gesture | null>(null);
@@ -162,32 +196,49 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
     () => buildRooms({ walls, openings, roomNames }).rooms,
     [walls, openings, roomNames],
   );
+
+  const scene3d = useMemo(() => readScene3D(settings), [settings]);
+
   const [cameraState, setCamera] = useState<CameraState>({
-    rotation: 35,
-    tilt: 55,
-    zoom: 1,
+    rotation: scene3d.rotation,
+    tilt: scene3d.tilt,
+    zoom: scene3d.scale / 100,
     center: defaultCenter,
     floorId: floor.id,
   });
+
+  // Синхронизация камеры при смене этажа
+  useEffect(() => {
+    setCamera(current => {
+      if (current.floorId !== floor.id) {
+        return {
+          rotation: scene3d.rotation,
+          tilt: scene3d.tilt,
+          zoom: scene3d.scale / 100,
+          center: defaultCenter,
+          floorId: floor.id,
+        };
+      }
+      return current;
+    });
+  }, [floor.id, defaultCenter]);
+
+  // Синхронизация камеры при изменении settings извне (кнопка "Сброс")
+  useEffect(() => {
+    setCamera(current => ({
+      ...current,
+      rotation: scene3d.rotation,
+      tilt: scene3d.tilt,
+      zoom: scene3d.scale / 100,
+    }));
+  }, [scene3d.rotation, scene3d.tilt, scene3d.scale]);
+
   const camera = useMemo(
     () => cameraState.floorId === floor.id
       ? cameraState
       : { ...cameraState, center: defaultCenter, floorId: floor.id },
     [cameraState, defaultCenter, floor.id],
   );
-  const [cutaway, setCutaway] = useState(true);
-  const [layers, setLayers] = useState<ViewLayers>({
-    grid: true,
-    dimensions: true,
-    furniture: true,
-    shadows: true,
-    wireframe: false,
-    flow: true,
-    electrical: true,
-    water: true,
-    drain: true,
-    ventilation: true,
-  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -199,7 +250,12 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
       const rect = canvas.getBoundingClientRect();
       const width = Math.max(1, rect.width);
       const height = Math.max(1, rect.height);
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Качество рендера через devicePixelRatio
+      let ratio = window.devicePixelRatio || 1;
+      if (scene3d.quality === 'fast') ratio = 1;
+      else if (scene3d.quality === 'balanced') ratio = Math.min(2, ratio);
+
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -250,6 +306,23 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
             else context.lineTo(point.x, point.y);
           });
         };
+
+        // Свечение трасс
+        const glowIntensity = scene3d.glow / 100;
+        if (glowIntensity > 0 && !scene3d.wireframe) {
+          context.save();
+          context.shadowColor = color;
+          context.shadowBlur = glowIntensity * 12;
+          trace();
+          context.strokeStyle = color;
+          context.lineWidth = lineWidth * (1 + glowIntensity * 0.5);
+          context.lineCap = 'round';
+          context.lineJoin = 'round';
+          context.setLineDash(dash);
+          context.stroke();
+          context.restore();
+        }
+
         trace();
         context.strokeStyle = color;
         context.lineWidth = lineWidth;
@@ -258,18 +331,20 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         context.setLineDash(dash);
         context.stroke();
         context.setLineDash([]);
-        if (animate && layers.flow) {
+
+        if (animate && scene3d.flow) {
           context.save();
           context.strokeStyle = color;
           context.lineWidth = Math.max(1, lineWidth * 0.65);
           context.globalAlpha = 0.95;
           context.setLineDash([5, 17]);
-          context.lineDashOffset = -flowTime * 46;
+          context.lineDashOffset = -flowTime * 46 * scene3d.flowSpeed;
           trace();
           context.stroke();
           context.restore();
         }
       };
+
       for (const room of rooms) {
         const polygon = [
           { x: room.bbox.x, y: room.bbox.y },
@@ -287,7 +362,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         addHit({ ...room.centroid, z: 0 }, 24, { kind: 'room', id: room.id });
       }
 
-      if (layers.shadows && layers.furniture) {
+      if (scene3d.shadows && scene3d.furniture) {
         for (const item of floor.items) {
           if (item.kind === 'rug' || item.z0 > 0.4) continue;
           const shadowPolygon = rotateCorners({ ...item, x: item.x + 0.1, y: item.y + 0.1 });
@@ -313,9 +388,11 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         const boundaries = [...new Set([0, frame.length, ...wallOpenings.flatMap(entry => [entry.start, entry.end])])].sort((a, b) => a - b);
         const facing = frame.nx * -Math.sin(camera.rotation * Math.PI / 180) +
           frame.ny * -Math.cos(camera.rotation * Math.PI / 180);
-        const wallTop = cutaway && wall.kind === 'ext' && facing > 0.12
-          ? Math.min(wall.height, 1.15)
-          : wall.height;
+
+        // Используем scene3d.wallHeight и scene3d.cutaway
+        const wallTop = scene3d.cutaway > 0 && wall.kind === 'ext' && facing > 0.12
+          ? Math.min(scene3d.wallHeight, scene3d.wallHeight - scene3d.cutaway / 100)
+          : scene3d.wallHeight;
         const wallColor = wall.kind === 'ext' ? colors.exterior : colors.interior;
 
         for (let index = 0; index < boundaries.length - 1; index++) {
@@ -334,7 +411,6 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
           addFace(polygon, 0, sill, wallColor);
           addFace(polygon, openingTop, wallTop, wallColor);
         }
-
         if (isSelected(selected, 'wall', wall.id)) {
           const point = project({ x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2, z: wallTop });
           hits.push({ x: point.x, y: point.y, radius: 25, depth: point.depth + 0.5, selection: { kind: 'wall', id: wall.id } });
@@ -343,7 +419,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         }
       }
 
-      if (layers.grid) {
+      if (scene3d.grid) {
         context.save();
         context.beginPath();
         for (const room of rooms) {
@@ -418,13 +494,13 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         addHit({ ...center, z: opening.sill + opening.height / 2 }, 9, { kind: 'opening', id: opening.id });
       }
 
-      if (layers.furniture) {
+      if (scene3d.furniture) {
         for (const item of floor.items) {
           if (item.kind === 'module') {
             const cabinetModule = normalizeCabinetModule(item.module);
             if (cabinetModule) {
-                    for (const part of buildCabinetParts(cabinetModule)) {
-                      addFace(rotateCabinetPart(item, part), part.z0, part.z1, part.color);
+              for (const part of buildCabinetParts(cabinetModule)) {
+                addFace(rotateCabinetPart(item, part), part.z0, part.z1, part.color);
               }
               const center = project({ x: item.x + item.w / 2, y: item.y + item.h / 2, z: item.z1 + 0.03 });
               hits.push({
@@ -451,7 +527,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         }
       }
 
-      if (layers.ventilation) {
+      if (scene3d.ventilation) {
         for (const shaft of floor.shafts) {
           const size = Math.max(0.18, Math.sqrt(shaft.area));
           const point = { x: shaft.x, y: shaft.y };
@@ -473,7 +549,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
           else context.lineTo(point.x, point.y);
         });
         context.closePath();
-        if (!layers.wireframe) {
+        if (!scene3d.wireframe) {
           context.fillStyle = face.fill;
           context.fill();
         }
@@ -504,7 +580,10 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
             : trunk.level === 'wall' ? routeHeight * 0.68 : 0.12;
       };
 
-      if (layers.electrical) {
+      // Толщина трасс из настроек
+      const baseLineWidth = 1.8 * (scene3d.trunkThickness / 2);
+
+      if (scene3d.electrical) {
         for (const link of floor.links) {
           const start = floor.nodes.find(node => node.id === link.fromId);
           const end = floor.nodes.find(node => node.id === link.toId);
@@ -515,14 +594,14 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
             addLine([
               { x: end.x, y: end.y, z: end.h },
               { ...toTap.point, z: trunkHeight(toTap.trunkId) },
-            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, 1.8, [], true);
+            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], true);
             continue;
           }
           if (fromTap) {
             addLine([
               { x: start.x, y: start.y, z: start.h },
               { ...fromTap.point, z: trunkHeight(fromTap.trunkId) },
-            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, 1.8, [], true);
+            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], true);
             continue;
           }
           const points: Point3[] = [
@@ -530,7 +609,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
             ...link.waypoints.map(point => ({ ...point, z: Math.max(start.h, end.h, Math.min(routeHeight - 0.05, 2.1)) })),
             { x: end.x, y: end.y, z: end.h },
           ];
-          addLine(points, link.role === 'branch' ? '#9a7ce0' : colors.electrical, 1.8, [], true);
+          addLine(points, link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], true);
         }
       }
 
@@ -543,15 +622,15 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
           : node.waypoints?.length
             ? [{ ...origin, z: floor.collector.h }, ...node.waypoints.map(point => ({ ...point, z: node.h })), { ...endpoint, z: node.h }]
             : defaultRoute(origin, endpoint, floor.collector.h, node.h);
-        if (layers.water && node.cold) addLine(route, colors.water, 1.8, [], true);
-        if (layers.water && node.hot) addLine(route, colors.hotWater, 1.8, [4, 3], true);
+        if (scene3d.water && node.cold) addLine(route, colors.water, baseLineWidth, [], true);
+        if (scene3d.water && node.hot) addLine(route, colors.hotWater, baseLineWidth, [4, 3], true);
         if (node.drainDia > 0) {
           const drain = node.drainWaypoints?.length
             ? node.drainWaypoints.map(point => ({ x: point.x, y: point.y, z: point.z ?? 0.05 }))
             : [{ ...endpoint, z: node.h }, { ...floor.riser, z: 0.05 }];
-          if (layers.drain) addLine(drain, colors.drain, 1.5, [3, 3]);
+          if (scene3d.drain) addLine(drain, colors.drain, baseLineWidth * 0.85, [3, 3]);
         }
-        if (layers.water) {
+        if (scene3d.water) {
           const point = project({ ...endpoint, z: node.h });
           context.beginPath();
           context.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
@@ -561,7 +640,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         }
       }
 
-      if (layers.ventilation) {
+      if (scene3d.ventilation) {
         for (const node of floor.ventNodes) {
           const shaft = node.shaftId ? floor.shafts.find(candidate => candidate.id === node.shaftId) : undefined;
           const endpoint = { x: node.x, y: node.y };
@@ -573,7 +652,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
               : shaft
                 ? [{ ...endpoint, z: node.h }, { x: shaft.x, y: shaft.y, z: node.h }, { x: shaft.x, y: shaft.y, z: 0.05 }]
                 : [];
-          addLine(route, colors.ventilation, 2.1, [], true);
+          addLine(route, colors.ventilation, baseLineWidth * 1.2, [], true);
           const point = project({ ...endpoint, z: node.h });
           context.beginPath();
           context.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
@@ -583,7 +662,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         }
       }
 
-      if (layers.electrical) {
+      if (scene3d.electrical) {
         for (const node of floor.nodes) {
           const point = project({ x: node.x, y: node.y, z: node.h });
           const color = node.kind === 'panel' ? '#ffac57' : node.kind === 'jbox' ? '#a777ff' : '#5d8fff';
@@ -604,19 +683,19 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
 
       for (const trunk of floor.trunks) {
         if (trunk.waypoints.length < 2) continue;
-        if (trunk.system === 'elec' && !layers.electrical) continue;
-        if (trunk.system === 'water' && !layers.water) continue;
-        if (trunk.system === 'drain' && !layers.drain) continue;
-        if (trunk.system === 'vent' && !layers.ventilation) continue;
+        if (trunk.system === 'elec' && !scene3d.electrical) continue;
+        if (trunk.system === 'water' && !scene3d.water) continue;
+        if (trunk.system === 'drain' && !scene3d.drain) continue;
+        if (trunk.system === 'vent' && !scene3d.ventilation) continue;
         const z = trunkHeight(trunk.id);
         const color = trunk.system === 'water'
           ? colors.water
           : trunk.system === 'vent' ? colors.ventilation : colors.electrical;
-        addLine(trunk.waypoints.map(point => ({ ...point, z })), color, 2.6, [], true);
+        addLine(trunk.waypoints.map(point => ({ ...point, z })), color, baseLineWidth * 1.4, [], true);
       }
 
       if (selected) {
-        const item = layers.furniture && selected.kind === 'item'
+        const item = scene3d.furniture && selected.kind === 'item'
           ? floor.items.find(candidate => candidate.id === selected.id)
           : undefined;
         if (item) {
@@ -629,7 +708,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
         }
       }
 
-      if (layers.dimensions) {
+      if (scene3d.dimensions) {
         for (const room of rooms) {
           const point = project({ ...room.centroid, z: 0.04 });
           context.textAlign = 'center';
@@ -668,15 +747,15 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
 
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
-    const hasVisibleFlowRoutes = (layers.electrical && floor.links.length > 0) ||
-      (layers.water && floor.waterNodes.some(node => node.cold || node.hot)) ||
-      (layers.ventilation && floor.ventNodes.length > 0) ||
+    const hasVisibleFlowRoutes = (scene3d.electrical && floor.links.length > 0) ||
+      (scene3d.water && floor.waterNodes.some(node => node.cold || node.hot)) ||
+      (scene3d.ventilation && floor.ventNodes.length > 0) ||
       floor.trunks.some(trunk =>
-        (trunk.system === 'elec' && layers.electrical) ||
-        (trunk.system === 'water' && layers.water) ||
-        (trunk.system === 'vent' && layers.ventilation));
+        (trunk.system === 'elec' && scene3d.electrical) ||
+        (trunk.system === 'water' && scene3d.water) ||
+        (trunk.system === 'vent' && scene3d.ventilation));
     let animationFrame = 0;
-    if (layers.flow && hasVisibleFlowRoutes) {
+    if (scene3d.flow && hasVisibleFlowRoutes) {
       const animate = (time: number) => {
         flowTime = time / 1000;
         draw();
@@ -690,7 +769,7 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
       observer.disconnect();
       if (animationFrame) cancelAnimationFrame(animationFrame);
     };
-  }, [bounds, camera, cutaway, floor, layers, rooms, routeHeight, selected]);
+  }, [bounds, camera, floor, rooms, routeHeight, selected, scene3d]);
 
   function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -724,12 +803,17 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
       });
       return;
     }
+    const newRotation = gesture.camera.rotation + dx * 0.45;
+    const newTilt = Math.max(25, Math.min(78, gesture.camera.tilt - dy * 0.3));
     setCamera({
       ...gesture.camera,
-      rotation: gesture.camera.rotation + dx * 0.45,
-      tilt: Math.max(25, Math.min(78, gesture.camera.tilt - dy * 0.3)),
+      rotation: newRotation,
+      tilt: newTilt,
       floorId: floor.id,
     });
+    // Синхронизируем обратно в settings
+    onUpdateSetting('scene3d.rotation', Math.round(newRotation));
+    onUpdateSetting('scene3d.tilt', Math.round(newTilt));
   }
 
   function handlePointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -749,34 +833,21 @@ export default function Plan3D({ floor, selected, routeHeight, onSelect }: Props
 
   function handleWheel(event: React.WheelEvent<HTMLCanvasElement>) {
     event.preventDefault();
+    const newZoom = Math.min(4, Math.max(0.35, camera.zoom * Math.exp(-event.deltaY * 0.001)));
     setCamera({
       ...camera,
-      zoom: Math.min(4, Math.max(0.35, camera.zoom * Math.exp(-event.deltaY * 0.001))),
+      zoom: newZoom,
       floorId: floor.id,
     });
+    onUpdateSetting('scene3d.scale', Math.round(newZoom * 100));
   }
 
   return (
     <div className="plan-3d-editor">
       <div className="plan-3d-toolbar">
-        <button type="button" aria-pressed={cutaway} onClick={() => setCutaway(value => !value)}>
-          {cutaway ? 'Срез стен включён' : 'Включить срез стен'}
-        </button>
-        <details className="plan-3d-layer-menu">
-          <summary>Слои</summary>
-          <div className="plan-3d-layer-list">
-            {layerOptions.map(([key, label]) => (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={layers[key]}
-                  onChange={event => setLayers(current => ({ ...current, [key]: event.target.checked }))}
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-        </details>
+        <span>
+          Масштаб {scene3d.scale}% · Поворот {scene3d.rotation}° · Наклон {scene3d.tilt}° · Высота стен {scene3d.wallHeight.toFixed(2)} м
+        </span>
         <span>Перетаскивание — орбита · Shift + перетаскивание — панорама · колесо — масштаб</span>
       </div>
       <canvas
