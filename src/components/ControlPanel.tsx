@@ -7,6 +7,7 @@ import type {
 } from '../domain/types';
 import type { CatalogEntry } from '../domain/catalog';
 import { cabinetCatalogEntry, createCabinetModule, type CabinetModule } from '../domain/cabinet';
+import { resolveItemMove } from '../domain/placement';
 import CabinetConstructor from './CabinetConstructor';
 
 type Selection =
@@ -68,6 +69,16 @@ export default function ControlPanel({
   const [cabinetOpen, setCabinetOpen] = useState(false);
   const [cabinetInitial, setCabinetInitial] = useState<CabinetModule | undefined>(undefined);
 
+  // Чтение настроек физики из project.settings с дефолтными значениями
+  const physics = {
+    wallsSolid: Boolean(settings['physics.wallsSolid'] ?? true),
+    wallMagnet: Boolean(settings['physics.wallMagnet'] ?? true),
+    itemCollision: Boolean(settings['physics.itemCollision'] ?? true),
+    surfaceSnap: Boolean(settings['physics.surfaceSnap'] ?? false),
+    magnetThreshold: Number(settings['physics.magnetThreshold'] ?? 0.08),
+    wallGap: Number(settings['physics.wallGap'] ?? 0.02),
+  };
+
   const selectedItem = selected?.kind === 'item' ? floor.items.find(i => i.id === selected.id) : null;
   const selectedNode = selected?.kind === 'node' ? floor.nodes.find(n => n.id === selected.id) : null;
   const selectedWaterNode = selected?.kind === 'water' ? floor.waterNodes.find(n => n.id === selected.id) : null;
@@ -91,8 +102,115 @@ export default function ControlPanel({
     setCabinetInitial(undefined);
   }
 
+  // Массовое выравнивание всех предметов по стенам и друг другу
+  function clampAllItems() {
+    const updatedItems = floor.items.map(item => {
+      const result = resolveItemMove(
+        floor,
+        item,
+        { x: item.x, y: item.y },
+        {
+          magnet: physics.wallMagnet,
+          alignToWall: physics.wallsSolid, // Используем wallsSolid как флаг "прижимать к стене"
+          magnetDistance: physics.magnetThreshold,
+          wallGap: physics.wallGap,
+        },
+      );
+      if (!result.ok) return item;
+      return { ...item, x: result.x, y: result.y, rot: result.rot };
+    });
+    onChange(current => ({ ...current, items: updatedItems }));
+  }
+
+  // Массовый разнос предметов (увеличение зазора от стен)
+  function spreadItems() {
+    const gap = physics.wallGap + 0.05; // увеличиваем зазор на 5 см
+    const updatedItems = floor.items.map(item => {
+      const result = resolveItemMove(
+        floor,
+        item,
+        { x: item.x, y: item.y },
+        {
+          magnet: physics.wallMagnet,
+          alignToWall: physics.wallsSolid,
+          magnetDistance: physics.magnetThreshold,
+          wallGap: gap,
+        },
+      );
+      if (!result.ok) return item;
+      return { ...item, x: result.x, y: result.y, rot: result.rot };
+    });
+    onChange(current => ({ ...current, items: updatedItems }));
+  }
+
   return (
     <section className="control-panel">
+      {/* ===== ФИЗИКА РАССТАНОВКИ ===== */}
+      <div className="control-section">
+        <strong>ФИЗИКА РАССТАНОВКИ</strong>
+        <label className="control-toggle">
+          <input
+            type="checkbox"
+            checked={physics.wallsSolid}
+            onChange={event => onUpdateSetting('physics.wallsSolid', event.target.checked)}
+          />
+          <span>Стены непроходимы</span>
+        </label>
+        <label className="control-toggle">
+          <input
+            type="checkbox"
+            checked={physics.wallMagnet}
+            onChange={event => onUpdateSetting('physics.wallMagnet', event.target.checked)}
+          />
+          <span>Магнит к стенам</span>
+        </label>
+        <label className="control-toggle">
+          <input
+            type="checkbox"
+            checked={physics.itemCollision}
+            onChange={event => onUpdateSetting('physics.itemCollision', event.target.checked)}
+          />
+          <span>Мебель не пересекается</span>
+        </label>
+        <label className="control-toggle">
+          <input
+            type="checkbox"
+            checked={physics.surfaceSnap}
+            onChange={event => onUpdateSetting('physics.surfaceSnap', event.target.checked)}
+          />
+          <span>Ставить на поверхности</span>
+        </label>
+        <label>
+          <span>Порог прилипания (см)</span>
+          <input
+            type="range"
+            min="0"
+            max="20"
+            step="1"
+            value={Math.round(physics.magnetThreshold * 100)}
+            onChange={event => onUpdateSetting('physics.magnetThreshold', Number(event.target.value) / 100)}
+          />
+          <strong>{Math.round(physics.magnetThreshold * 100)}</strong>
+        </label>
+        <label>
+          <span>Зазор от стены (мм)</span>
+          <input
+            type="range"
+            min="0"
+            max="50"
+            step="1"
+            value={Math.round(physics.wallGap * 1000)}
+            onChange={event => onUpdateSetting('physics.wallGap', Number(event.target.value) / 1000)}
+          />
+          <strong>{Math.round(physics.wallGap * 1000)}</strong>
+        </label>
+        <div className="control-buttons">
+          <button type="button" onClick={clampAllItems}>Прижать всё</button>
+          <button type="button" onClick={spreadItems}>Разнести</button>
+        </div>
+      </div>
+
+      {/* ===== ИНСПЕКТОР ОБЪЕКТА ===== */}
       <div className="control-section">
         <strong>ИНСПЕКТОР ОБЪЕКТА</strong>
         {selectedItem && (
@@ -649,6 +767,7 @@ export default function ControlPanel({
         {!selected && <p className="inspector-empty">Выберите объект на плане для редактирования</p>}
       </div>
 
+      {/* ===== ИНЖЕНЕРНЫЕ ОПЕРАЦИИ ===== */}
       <div className="control-section">
         <strong>ИНЖЕНЕРНЫЕ ОПЕРАЦИИ</strong>
         <div className="control-buttons">
@@ -660,6 +779,7 @@ export default function ControlPanel({
         </div>
       </div>
 
+      {/* ===== ПАРАМЕТРЫ СЦЕНЫ ===== */}
       <div className="control-section">
         <strong>ПАРАМЕТРЫ СЦЕНЫ</strong>
         <label>
@@ -696,6 +816,7 @@ export default function ControlPanel({
         </label>
       </div>
 
+      {/* ===== КАСТОМ ===== */}
       <div className="control-section">
         <strong>КАСТОМ</strong>
         <button type="button" onClick={() => { setCabinetInitial(createCabinetModule()); setCabinetOpen(true); }}>
