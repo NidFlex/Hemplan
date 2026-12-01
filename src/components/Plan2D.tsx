@@ -198,7 +198,7 @@ function roomAt(point: Pt, walls: Wall[], openings: Opening[], roomNames: Record
   const { rooms } = buildRooms({ walls, openings, roomNames });
   for (const room of rooms) {
     if (point.x >= room.bbox.x && point.x <= room.bbox.x + room.bbox.w &&
-        point.y >= room.bbox.y && point.y <= room.bbox.y + room.bbox.h) {
+      point.y >= room.bbox.y && point.y <= room.bbox.y + room.bbox.h) {
       return room.id;
     }
   }
@@ -288,11 +288,11 @@ export default function Plan2D({
           points: trunkTap
             ? [{ ...trunkTap.point, z: node.h }, { x: node.x, y: node.y, z: node.h }]
             : routeWithEndpoints(
-                node.waypoints,
-                { ...floor.collector, z: floor.collector.h },
-                { x: node.x, y: node.y, z: node.h },
-                router,
-              ),
+              node.waypoints,
+              { ...floor.collector, z: floor.collector.h },
+              { x: node.x, y: node.y, z: node.h },
+              router,
+            ),
           ...(trunkTap ? { tap: trunkTap.point } : {}),
         });
       }
@@ -325,11 +325,11 @@ export default function Plan2D({
         points: trunkTap
           ? [{ x: node.x, y: node.y, z: node.h }, { ...trunkTap.point, z: routeHeight }]
           : routeWithEndpoints(
-              node.waypoints,
-              { x: node.x, y: node.y, z: node.h },
-              { x: shaft.x, y: shaft.y, z: routeHeight },
-              router,
-            ),
+            node.waypoints,
+            { x: node.x, y: node.y, z: node.h },
+            { x: shaft.x, y: shaft.y, z: routeHeight },
+            router,
+          ),
         ...(trunkTap ? { tap: trunkTap.point } : {}),
       });
     }
@@ -346,6 +346,31 @@ export default function Plan2D({
     }
     return result;
   }, [floor, routeHeight, router, tool]);
+
+  // Группировка trunks в пучки
+  const trunkGroups = useMemo(() => {
+    const trunkRoutes = routePaths.filter(r => r.kind === 'trunk');
+    const groups: RoutePath[][] = [];
+    const used = new Set<string>();
+
+    for (const route of trunkRoutes) {
+      if (used.has(route.id)) continue;
+      const group = [route];
+      used.add(route.id);
+
+      for (const other of trunkRoutes) {
+        if (used.has(other.id)) continue;
+        if (areTrunksParallel(route, other)) {
+          group.push(other);
+          used.add(other.id);
+        }
+      }
+
+      groups.push(group);
+    }
+
+    return groups;
+  }, [routePaths]);
 
   const geometry = useMemo(() => {
     const points = [
@@ -389,15 +414,15 @@ export default function Plan2D({
     .flatMap(trunk => trunk.members));
   const availableTrunkMembers = !selectedTrunk ? [] : selectedTrunk.system === 'elec'
     ? floor.nodes.filter(node => node.kind !== 'panel' && !attachedMemberIds.has(node.id))
-        .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
+      .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
     : selectedTrunk.system === 'water'
       ? floor.waterNodes.filter(node => (node.cold || node.hot) && !attachedMemberIds.has(node.id))
-          .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
+        .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
       : selectedTrunk.system === 'drain'
         ? floor.waterNodes.filter(node => node.drainDia > 0 && !attachedMemberIds.has(node.id))
-            .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
+          .map(node => ({ id: node.id, label: trunkMemberName(node.id) }))
         : floor.ventNodes.filter(node => node.type !== 'supply' && node.shaftId && !attachedMemberIds.has(node.id))
-            .map(node => ({ id: node.id, label: trunkMemberName(node.id) }));
+          .map(node => ({ id: node.id, label: trunkMemberName(node.id) }));
 
   function updateRoute(route: RoutePath, points: RoutePoint[], skipHistory = false) {
     const historyOptions = skipHistory ? { skipHistory: true } : undefined;
@@ -655,11 +680,11 @@ export default function Plan2D({
       );
       return;
     }
+    const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
+    const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
     if (gesture.kind === 'move-item') {
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
-      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
-      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       const result = resolveItemMove(floor, item, { x, y });
       setPlacementMessage(result.ok ? '' : 'Перемещение заблокировано: столкновение со стеной или предметом');
       if (result.ok) {
@@ -670,29 +695,25 @@ export default function Plan2D({
           items: current.items.map(candidate => candidate.id === gesture.id ? { ...candidate, x: result.x, y: result.y, rot: result.rot } : candidate),
           waterNodes: current.waterNodes.map(node => node.itemId === gesture.id
             ? {
-                ...node,
-                x: node.x + dx,
-                y: node.y + dy,
-                waypoints: node.waypoints?.map((point, index) => index === 0
-                  ? { ...point, x: point.x + dx, y: point.y + dy }
-                  : point),
-                drainWaypoints: node.drainWaypoints?.map((point, index) => index === 0
-                  ? { ...point, x: point.x + dx, y: point.y + dy }
-                  : point),
-              }
+              ...node,
+              x: node.x + dx,
+              y: node.y + dy,
+              waypoints: node.waypoints?.map((point, index) => index === 0
+                ? { ...point, x: point.x + dx, y: point.y + dy }
+                : point),
+              drainWaypoints: node.drainWaypoints?.map((point, index) => index === 0
+                ? { ...point, x: point.x + dx, y: point.y + dy }
+                : point),
+            }
             : node),
         }), { skipHistory: true });
       }
     } else if (gesture.kind === 'move-node') {
-      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
-      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         nodes: current.nodes.map(node => node.id === gesture.id ? { ...node, x, y } : node),
       }), { skipHistory: true });
     } else if (gesture.kind === 'move-water') {
-      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
-      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         waterNodes: current.waterNodes.map(node => node.id === gesture.id ? {
@@ -709,9 +730,7 @@ export default function Plan2D({
       onChange(current => ({
         ...current,
         ventNodes: current.ventNodes.map(node => node.id === gesture.id ? {
-          ...node,
-          x,
-          y,
+          ...node, x, y,
           waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x, y } : point),
         } : node),
       }), { skipHistory: true });
@@ -723,11 +742,11 @@ export default function Plan2D({
         shafts: current.shafts.map(shaft => shaft.id === gesture.id ? { ...shaft, x, y } : shaft),
         ventNodes: current.ventNodes.map(node => node.shaftId === gesture.id && node.waypoints?.length
           ? {
-              ...node,
-              waypoints: node.waypoints.map((point, index) => index === node.waypoints!.length - 1
-                ? { ...point, x, y }
-                : point),
-            }
+            ...node,
+            waypoints: node.waypoints.map((point, index) => index === node.waypoints!.length - 1
+              ? { ...point, x, y }
+              : point),
+          }
           : node),
       }), { skipHistory: true });
     }
@@ -954,7 +973,6 @@ export default function Plan2D({
         }}
         onBlur={() => { spaceRef.current = false; }}
         onContextMenu={event => event.preventDefault()}
-        onDragStart={event => event.preventDefault()}
         onKeyDown={event => {
           if (event.code === 'Space') { spaceRef.current = true; event.preventDefault(); }
           if (tool === 'place' && (event.key === 'Escape' || event.key === 'Esc')) {
@@ -1068,6 +1086,7 @@ export default function Plan2D({
           );
         })}
 
+        {/* Рендеринг трасс с группировкой в пучки */}
         {routePaths.map(route => route.points.length < 2 ? null : (
           <g key={route.key} data-system={route.system}>
             <path
@@ -1231,20 +1250,20 @@ export default function Plan2D({
         <span>{tool === 'place' && placement
           ? `Размещение: ${placement.label} · Q/E — поворот · Shift — серия · Esc — отмена`
           : tool === 'wall'
-          ? 'Зажмите и протяните, чтобы начертить ортогональную стену'
-          : tool === 'room'
-          ? `Кликайте точки контура комнаты · Enter — завершить · Esc — отмена${roomPreview ? ` · ${roomPreview.length} точек` : ''}`
-          : tool === 'contour'
-          ? `Кликайте точки контура · Enter — завершить · Esc — отмена${contourPreview ? ` · ${contourPreview.length} точек` : ''}`
-          : tool === 'measure'
-          ? 'Кликните начальную точку, затем конечную для измерения расстояния'
-          : tool === 'delete'
-          ? 'Кликните объект на плане для удаления'
-          : tool === 'trunk'
-          ? 'Кликните по магистрали, чтобы изменить уровень и состав'
-          : tool === 'route'
-          ? 'Тяните участок или колено · клик рядом с трассой добавляет колено'
-          : 'Пробел + перетаскивание — панорама · колесо — масштаб'}</span>
+            ? 'Зажмите и протяните, чтобы начертить ортогональную стену'
+            : tool === 'room'
+              ? `Кликайте точки контура комнаты · Enter — завершить · Esc — отмена${roomPreview ? ` · ${roomPreview.length} точек` : ''}`
+              : tool === 'contour'
+                ? `Кликайте точки контура · Enter — завершить · Esc — отмена${contourPreview ? ` · ${contourPreview.length} точек` : ''}`
+                : tool === 'measure'
+                  ? 'Кликните начальную точку, затем конечную для измерения расстояния'
+                  : tool === 'delete'
+                    ? 'Кликните объект на плане для удаления'
+                    : tool === 'trunk'
+                      ? 'Кликните по магистрали, чтобы изменить уровень и состав'
+                      : tool === 'route'
+                        ? 'Тяните участок или колено · клик рядом с трассой добавляет колено'
+                        : 'Пробел + перетаскивание — панорама · колесо — масштаб'}</span>
         {placementMessage && <span role="status">{placementMessage}</span>}
         {selected && <button type="button" onClick={deleteSelected}>Удалить выбранное</button>}
         {selectedItem && (

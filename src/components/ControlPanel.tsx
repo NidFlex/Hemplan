@@ -3,6 +3,7 @@ import type {
   Circuit,
   Floor,
   Opening,
+  Trunk,
   Wall,
 } from '../domain/types';
 import type { CatalogEntry } from '../domain/catalog';
@@ -34,7 +35,7 @@ type Props = {
   routeHeight: number;
   routeFillet: number;
   showHeatmap: boolean;
-  planView: '2d' | '3d'; // <-- Добавлен для условного рендера 3D настроек
+  planView: '2d' | '3d';
   onSelect: (selection: Selection) => void;
   onChange: (update: (floor: Floor) => Floor) => void;
   onUpdateSetting: (key: string, value: string | number | boolean) => void;
@@ -56,7 +57,7 @@ export default function ControlPanel({
   settings,
   selected,
   showHeatmap,
-  planView, // <-- Деструктурируем новый проп
+  planView,
   onChange,
   onUpdateSetting,
   onToggleHeatmap,
@@ -71,7 +72,7 @@ export default function ControlPanel({
   const [cabinetOpen, setCabinetOpen] = useState(false);
   const [cabinetInitial, setCabinetInitial] = useState<CabinetModule | undefined>(undefined);
 
-  // Чтение настроек физики
+  // ===== Чтение настроек физики =====
   const physics = {
     wallsSolid: Boolean(settings['physics.wallsSolid'] ?? true),
     wallMagnet: Boolean(settings['physics.wallMagnet'] ?? true),
@@ -81,7 +82,15 @@ export default function ControlPanel({
     wallGap: Number(settings['physics.wallGap'] ?? 0.02),
   };
 
-  // Чтение настроек 3D-сцены
+  // ===== Чтение настроек высоты квартиры =====
+  const height = {
+    slab: Number(settings['height.slab'] ?? 2.85),
+    floorPie: Number(settings['height.floorPie'] ?? 0.08),
+    ceilDrop: Number(settings['height.ceilDrop'] ?? 0.07),
+    routeLevel: String(settings['height.routeLevel'] ?? 'ceil'),
+  };
+
+  // ===== Чтение настроек 3D-сцены =====
   const scene3d = {
     scale: Number(settings['scene3d.scale'] ?? 100),
     rotation: Number(settings['scene3d.rotation'] ?? 35),
@@ -123,7 +132,7 @@ export default function ControlPanel({
     setCabinetInitial(undefined);
   }
 
-  // Массовое выравнивание всех предметов по стенам и друг другу
+  // ===== Массовые операции физики =====
   function clampAllItems() {
     const updatedItems = floor.items.map(item => {
       const result = resolveItemMove(
@@ -143,9 +152,8 @@ export default function ControlPanel({
     onChange(current => ({ ...current, items: updatedItems }));
   }
 
-  // Массовый разнос предметов (увеличение зазора от стен)
   function spreadItems() {
-    const gap = physics.wallGap + 0.05; // увеличиваем зазор на 5 см
+    const gap = physics.wallGap + 0.05;
     const updatedItems = floor.items.map(item => {
       const result = resolveItemMove(
         floor,
@@ -164,7 +172,68 @@ export default function ControlPanel({
     onChange(current => ({ ...current, items: updatedItems }));
   }
 
-  // Сброс настроек 3D к дефолтным значениям
+  // ===== Операции высоты квартиры =====
+  function rerouteAll() {
+    // Сначала очистить старые трассы и автоматические магистрали
+    onChange(current => ({
+      ...current,
+      links: [],
+      trunks: current.trunks.filter(trunk => trunk.manual),
+    }));
+    // Затем запустить авторазводку на чистом этаже
+    setTimeout(() => {
+      onAutoLink();
+      setTimeout(() => onBuildTrunks(), 50);
+    }, 50);
+  }
+
+  // Сдвигает только ПРОМЕЖУТОЧНЫЕ waypoints к центру, сохраняя ортогональность
+  function pullTrunksInward() {
+    const xs = floor.walls.flatMap(w => [w.a.x, w.b.x]);
+    const ys = floor.walls.flatMap(w => [w.a.y, w.b.y]);
+    if (!xs.length) return;
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+
+    onChange(current => {
+      // Сдвигаем промежуточные waypoints у links (трасс между узлами)
+      const newLinks = current.links.map(link => {
+        if (link.waypoints.length < 1) return link;
+        const pulled = link.waypoints.map(point => {
+          const dx = cx - point.x;
+          const dy = cy - point.y;
+          const factor = 0.15;
+          return { x: point.x + dx * factor, y: point.y + dy * factor };
+        });
+        return { ...link, waypoints: pulled };
+      });
+
+      // Сдвигаем waypoints у trunks (магистралей)
+      const newTrunks = current.trunks.map(trunk => {
+        if (trunk.waypoints.length < 2) return trunk;
+        const pulled = trunk.waypoints.map(point => {
+          const dx = cx - point.x;
+          const dy = cy - point.y;
+          const factor = 0.15;
+          return { x: point.x + dx * factor, y: point.y + dy * factor };
+        });
+        return { ...trunk, waypoints: pulled, manual: true };
+      });
+
+      return { ...current, links: newLinks, trunks: newTrunks };
+    });
+  }
+
+  function setAllTrunksToCeiling() {
+    const targetLevel: Trunk['level'] = 'ceil';
+    onChange(current => ({
+      ...current,
+      trunks: current.trunks.map(trunk => ({ ...trunk, level: targetLevel, manual: true })),
+    }));
+    onUpdateSetting('height.routeLevel', 'ceil');
+  }
+
+  // ===== Сброс 3D =====
   function resetScene3D() {
     onUpdateSetting('scene3d.scale', 100);
     onUpdateSetting('scene3d.rotation', 35);
@@ -183,7 +252,6 @@ export default function ControlPanel({
     onUpdateSetting('scene3d.dimensions', true);
   }
 
-  // Экспорт текущего кадра 3D в PNG
   function exportFrame() {
     const canvas = document.querySelector<HTMLCanvasElement>('canvas.plan-3d-canvas');
     if (!canvas) return;
@@ -257,6 +325,63 @@ export default function ControlPanel({
         <div className="control-buttons">
           <button type="button" onClick={clampAllItems}>Прижать всё</button>
           <button type="button" onClick={spreadItems}>Разнести</button>
+        </div>
+      </div>
+
+      {/* ===== ВЫСОТА КВАРТИРЫ ===== */}
+      <div className="control-section">
+        <strong>ВЫСОТА КВАРТИРЫ</strong>
+        <label>
+          <span>Плита перекрытия (см)</span>
+          <input
+            type="range"
+            min="200"
+            max="400"
+            step="1"
+            value={Math.round(height.slab * 100)}
+            onChange={event => onUpdateSetting('height.slab', Number(event.target.value) / 100)}
+          />
+          <strong>{Math.round(height.slab * 100)}</strong>
+        </label>
+        <label>
+          <span>Пирог пола (см)</span>
+          <input
+            type="range"
+            min="0"
+            max="30"
+            step="1"
+            value={Math.round(height.floorPie * 100)}
+            onChange={event => onUpdateSetting('height.floorPie', Number(event.target.value) / 100)}
+          />
+          <strong>{Math.round(height.floorPie * 100)}</strong>
+        </label>
+        <label>
+          <span>Опуск потолка (см)</span>
+          <input
+            type="range"
+            min="0"
+            max="40"
+            step="1"
+            value={Math.round(height.ceilDrop * 100)}
+            onChange={event => onUpdateSetting('height.ceilDrop', Number(event.target.value) / 100)}
+          />
+          <strong>{Math.round(height.ceilDrop * 100)}</strong>
+        </label>
+        <label>
+          <span>Уровень трасс</span>
+          <select
+            value={height.routeLevel}
+            onChange={event => onUpdateSetting('height.routeLevel', event.target.value)}
+          >
+            <option value="ceil">Запотолочный</option>
+            <option value="wall">По стенам</option>
+            <option value="floor">В стяжке</option>
+          </select>
+        </label>
+        <div className="control-buttons">
+          <button type="button" onClick={rerouteAll}>Перетрассировать</button>
+          <button type="button" onClick={pullTrunksInward}>Втянуть внутрь</button>
+          <button type="button" onClick={setAllTrunksToCeiling}>Под потолок</button>
         </div>
       </div>
 
