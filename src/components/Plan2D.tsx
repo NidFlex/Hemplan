@@ -312,6 +312,8 @@ export default function Plan2D({
   const svgRef = useRef<SVGSVGElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
   const spaceRef = useRef(false);
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
   const [drawingPreview, setDrawingPreview] = useState<{ start: Pt; end: Pt } | null>(null);
   const [roomPreview, setRoomPreview] = useState<Pt[] | null>(null);
   const [contourPreview, setContourPreview] = useState<Pt[] | null>(null);
@@ -633,7 +635,26 @@ export default function Plan2D({
     event.currentTarget.focus({ preventScroll: true });
     svg.setPointerCapture(event.pointerId);
     setInteracting(true);
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size === 2) {
+      const [first, second] = [...pointersRef.current.values()];
+      pinchRef.current = { dist: Math.hypot(second.x - first.x, second.y - first.y), zoom: camera.zoom };
+      gestureRef.current = null;
+      return;
+    }
     const point = getWorldPoint(svg, event.clientX, event.clientY);
+
+    const emptyArea = !(event.target as Element).closest('[data-kind]');
+    if (emptyArea && tool === 'select') {
+      gestureRef.current = {
+        kind: 'pan',
+        x: event.clientX,
+        y: event.clientY,
+        centerX: camera.x ?? geometry.x + geometry.w / 2,
+        centerY: camera.y ?? geometry.y + geometry.h / 2,
+      };
+      return;
+    }
 
     if (spaceRef.current || event.button === 1) {
       gestureRef.current = {
@@ -814,6 +835,16 @@ export default function Plan2D({
   }
 
   function pointerMove(event: React.PointerEvent<SVGSVGElement>) {
+    if (pointersRef.current.has(event.pointerId)) {
+      pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }
+    if (pointersRef.current.size === 2 && pinchRef.current) {
+      const [first, second] = [...pointersRef.current.values()];
+      const dist = Math.hypot(second.x - first.x, second.y - first.y);
+      const base = pinchRef.current;
+      setCamera(current => ({ ...current, zoom: Math.min(5, Math.max(0.35, base.zoom * dist / Math.max(1, base.dist))) }));
+      return;
+    }
     const gesture = gestureRef.current;
     if (!gesture) {
       if (tool === 'place' && placement) {
@@ -963,6 +994,8 @@ export default function Plan2D({
   }
 
   function pointerUp(event: React.PointerEvent<SVGSVGElement>) {
+    pointersRef.current.delete(event.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
     const gesture = gestureRef.current;
     gestureRef.current = null;
     setInteracting(false);
@@ -1242,7 +1275,9 @@ export default function Plan2D({
         onPointerDown={pointerDown}
         onPointerMove={pointerMove}
         onPointerUp={pointerUp}
-        onPointerCancel={() => {
+        onPointerCancel={event => {
+          pointersRef.current.delete(event.pointerId);
+          if (pointersRef.current.size < 2) pinchRef.current = null;
           gestureRef.current = null;
           setInteracting(false);
           setDrawingPreview(null);

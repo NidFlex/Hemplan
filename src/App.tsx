@@ -146,6 +146,7 @@ export default function App() {
   } = useStore();
 
   const [gridStep, setGridStep] = useState(0.05);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
   const [constructorItem, setConstructorItem] = useState<Item | undefined>(undefined);
@@ -371,6 +372,13 @@ export default function App() {
   return (
     <main className="app-shell">
       <header className="topbar">
+        <button
+          className="sidebar-toggle"
+          type="button"
+          aria-label="Меню проекта и разделов"
+          aria-expanded={sidebarOpen}
+          onClick={() => setSidebarOpen(current => !current)}
+        >☰</button>
         <a className="brand" href="/" aria-label="Electroplan — главная">
           <span className="brand-mark">E</span>
           <span><strong>ELECTROPLAN</strong><small>ПЛАНИРОВЩИК · ИНЖЕНЕРИЯ</small></span>
@@ -379,7 +387,8 @@ export default function App() {
       </header>
 
       <section className="workspace">
-        <aside className="sidebar">
+        {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
+        <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
           {project && floor ? (
             <>
               <button className="library-link" type="button" onClick={showProjectLibrary}>← Все проекты</button>
@@ -406,7 +415,7 @@ export default function App() {
                 }}
               />
               <button className="example-button new-project-button" type="button" onClick={() => setWizardOpen(true)}>＋ Новый проект</button>
-              <nav className="workspace-navigation" aria-label="Разделы проекта">
+              <nav className="workspace-navigation" aria-label="Разделы проекта" onClick={() => setSidebarOpen(false)}>
                 {workspaceSections.map(section => (
                   <button
                     className={activeSection === section.id ? 'active' : ''}
