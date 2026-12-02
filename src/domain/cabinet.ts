@@ -123,6 +123,18 @@ export function cabinetTotalHeight(module: CabinetModule): number {
   return module.e + module.p + module.H + (module.top ? topThickness[module.tm] ?? 0 : 0);
 }
 
+export function cabinetFootprint(module: CabinetModule): Array<{ x: number; y: number }> | null {
+  const chamfer = Math.max(0, Math.min(0.6, module.sk || 0));
+  if (chamfer <= 0) return null;
+  return [
+    { x: 0, y: 0 },
+    { x: module.W, y: 0 },
+    { x: module.W, y: module.D * (1 - chamfer) },
+    { x: module.W * (1 - chamfer), y: module.D },
+    { x: 0, y: module.D },
+  ];
+}
+
 export function setCabinetMaterial(module: CabinetModule, materialId: string): CabinetModule {
   const material = materials[materialId];
   if (!material) throw new RangeError(`Unknown cabinet material: ${materialId}`);

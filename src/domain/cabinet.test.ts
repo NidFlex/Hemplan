@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCabinetParts,
   cabinetCatalogEntry,
+  cabinetFootprint,
   cabinetLibraryEntry,
   cabinetTotalHeight,
   createCabinetModule,
@@ -23,6 +24,19 @@ describe('v43 cabinet modules', () => {
     expect(cabinetTotalHeight(base)).toBeCloseTo(0.96);
     expect(createCabinetModule('slide').s).toHaveLength(3);
     expect(createCabinetModule('unknown').pre).toBe('base');
+  });
+
+  it('returns the v43 chamfered footprint only for skewed modules and clamps the chamfer', () => {
+    expect(cabinetFootprint(createCabinetModule('base'))).toBeNull();
+    const angle = createCabinetModule('angle');
+    expect(cabinetFootprint(angle)).toEqual([
+      { x: 0, y: 0 },
+      { x: 0.9, y: 0 },
+      { x: 0.9, y: 0.6 * 0.7 },
+      { x: 0.9 * 0.7, y: 0.6 },
+      { x: 0, y: 0.6 },
+    ]);
+    expect(cabinetFootprint({ ...angle, sk: 2 })?.[2]).toEqual({ x: 0.9, y: 0.6 * 0.4 });
   });
 
   it('preserves editable finish colors and rejects unknown material ids', () => {

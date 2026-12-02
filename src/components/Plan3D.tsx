@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCabinetParts, normalizeCabinetModule } from '../domain/cabinet';
 import { buildRooms, wallFrame } from '../domain/geometry';
+import { calculateRoomHeatmap } from '../domain/heatmap';
 import { projectPoint3D, type Camera3D } from '../domain/isometric';
 import { findTrunkTap } from '../domain/trunks';
 import type { Floor, Item, Pt } from '../domain/types';
@@ -11,6 +12,7 @@ type Props = {
   selected: Selection;
   routeHeight: number;
   settings: Record<string, unknown>;
+  showHeatmap?: boolean;
   onUpdateSetting: (key: string, value: string | number | boolean) => void;
   onSelect: (selection: Selection) => void;
 };
@@ -71,6 +73,14 @@ function readScene3D(settings: Record<string, unknown>): Scene3DSettings {
     ventilation: Boolean(settings['scene3d.ventilation'] ?? true),
   };
 }
+
+// Параметры анимации потоков по системам как в v43: штрих, скорость и толщина относительно трассы
+const flowPresets = {
+  elec: { dash: [5, 17], speed: 46, width: 0.6 },
+  water: { dash: [5, 17], speed: 46, width: 0.7 },
+  hotWater: { dash: [5, 17], speed: 40, width: 0.7 },
+  vent: { dash: [9, 20], speed: 62, width: 1.1 },
+};
 
 const colors = {
   floor: '#172233',
@@ -178,6 +188,7 @@ export default function Plan3D({
   selected,
   routeHeight,
   settings,
+  showHeatmap = false,
   onUpdateSetting,
   onSelect,
 }: Props) {
@@ -198,6 +209,10 @@ export default function Plan3D({
   );
 
   const scene3d = useMemo(() => readScene3D(settings), [settings]);
+  const heatmap = useMemo(
+    () => (showHeatmap ? calculateRoomHeatmap(floor) : {}),
+    [showHeatmap, floor],
+  );
 
   const [cameraState, setCamera] = useState<CameraState>({
     rotation: scene3d.rotation,
@@ -295,7 +310,7 @@ export default function Plan3D({
         color: string,
         lineWidth: number,
         dash: number[] = [],
-        animate = false,
+        flow?: { dash: number[]; speed: number; width: number },
       ) => {
         if (points.length < 2) return;
         const projected = points.map(project);
@@ -332,13 +347,13 @@ export default function Plan3D({
         context.stroke();
         context.setLineDash([]);
 
-        if (animate && scene3d.flow) {
+        if (flow && scene3d.flow && scene3d.flowSpeed > 0) {
           context.save();
           context.strokeStyle = color;
-          context.lineWidth = Math.max(1, lineWidth * 0.65);
+          context.lineWidth = Math.max(1, lineWidth * flow.width);
           context.globalAlpha = 0.95;
-          context.setLineDash([5, 17]);
-          context.lineDashOffset = -flowTime * 46 * scene3d.flowSpeed;
+          context.setLineDash(flow.dash);
+          context.lineDashOffset = -flowTime * flow.speed * scene3d.flowSpeed;
           trace();
           context.stroke();
           context.restore();
@@ -353,12 +368,21 @@ export default function Plan3D({
           { x: room.bbox.x, y: room.bbox.y + room.bbox.h },
         ];
         const projected = polygon.map(point => project({ ...point, z: -0.02 }));
+        const floorDepth = projected.reduce((sum, point) => sum + point.depth, 0) / projected.length - 0.2;
         faces.push({
           points: projected,
-          depth: projected.reduce((sum, point) => sum + point.depth, 0) / projected.length - 0.2,
+          depth: floorDepth,
           fill: colors.floor,
           stroke: '#2b394c',
         });
+        const heat = heatmap[room.id];
+        if (heat && !scene3d.wireframe) {
+          faces.push({
+            points: projected,
+            depth: floorDepth + 0.01,
+            fill: `rgba(255, 61, 138, ${(heat.opacity * 0.5).toFixed(3)})`,
+          });
+        }
         addHit({ ...room.centroid, z: 0 }, 24, { kind: 'room', id: room.id });
       }
 
@@ -594,14 +618,14 @@ export default function Plan3D({
             addLine([
               { x: end.x, y: end.y, z: end.h },
               { ...toTap.point, z: trunkHeight(toTap.trunkId) },
-            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], true);
+            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], flowPresets.elec);
             continue;
           }
           if (fromTap) {
             addLine([
               { x: start.x, y: start.y, z: start.h },
               { ...fromTap.point, z: trunkHeight(fromTap.trunkId) },
-            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], true);
+            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], flowPresets.elec);
             continue;
           }
           const points: Point3[] = [
@@ -609,7 +633,7 @@ export default function Plan3D({
             ...link.waypoints.map(point => ({ ...point, z: Math.max(start.h, end.h, Math.min(routeHeight - 0.05, 2.1)) })),
             { x: end.x, y: end.y, z: end.h },
           ];
-          addLine(points, link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], true);
+          addLine(points, link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], flowPresets.elec);
         }
       }
 
@@ -622,8 +646,8 @@ export default function Plan3D({
           : node.waypoints?.length
             ? [{ ...origin, z: floor.collector.h }, ...node.waypoints.map(point => ({ ...point, z: node.h })), { ...endpoint, z: node.h }]
             : defaultRoute(origin, endpoint, floor.collector.h, node.h);
-        if (scene3d.water && node.cold) addLine(route, colors.water, baseLineWidth, [], true);
-        if (scene3d.water && node.hot) addLine(route, colors.hotWater, baseLineWidth, [4, 3], true);
+        if (scene3d.water && node.cold) addLine(route, colors.water, baseLineWidth, [], flowPresets.water);
+        if (scene3d.water && node.hot) addLine(route, colors.hotWater, baseLineWidth, [4, 3], flowPresets.hotWater);
         if (node.drainDia > 0) {
           const drain = node.drainWaypoints?.length
             ? node.drainWaypoints.map(point => ({ x: point.x, y: point.y, z: point.z ?? 0.05 }))
@@ -652,7 +676,7 @@ export default function Plan3D({
               : shaft
                 ? [{ ...endpoint, z: node.h }, { x: shaft.x, y: shaft.y, z: node.h }, { x: shaft.x, y: shaft.y, z: 0.05 }]
                 : [];
-          addLine(route, colors.ventilation, baseLineWidth * 1.2, [], true);
+          addLine(route, colors.ventilation, baseLineWidth * 1.2, [], flowPresets.vent);
           const point = project({ ...endpoint, z: node.h });
           context.beginPath();
           context.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
@@ -691,7 +715,9 @@ export default function Plan3D({
         const color = trunk.system === 'water'
           ? colors.water
           : trunk.system === 'vent' ? colors.ventilation : colors.electrical;
-        addLine(trunk.waypoints.map(point => ({ ...point, z })), color, baseLineWidth * 1.4, [], true);
+        const flow = trunk.system === 'water' ? flowPresets.water
+          : trunk.system === 'vent' ? flowPresets.vent : flowPresets.elec;
+        addLine(trunk.waypoints.map(point => ({ ...point, z })), color, baseLineWidth * 1.4, [], flow);
       }
 
       if (selected) {
@@ -755,7 +781,7 @@ export default function Plan3D({
         (trunk.system === 'water' && scene3d.water) ||
         (trunk.system === 'vent' && scene3d.ventilation));
     let animationFrame = 0;
-    if (scene3d.flow && hasVisibleFlowRoutes) {
+    if (scene3d.flow && scene3d.flowSpeed > 0 && hasVisibleFlowRoutes) {
       const animate = (time: number) => {
         flowTime = time / 1000;
         draw();
@@ -769,7 +795,7 @@ export default function Plan3D({
       observer.disconnect();
       if (animationFrame) cancelAnimationFrame(animationFrame);
     };
-  }, [bounds, camera, floor, rooms, routeHeight, selected, scene3d]);
+  }, [bounds, camera, floor, heatmap, rooms, routeHeight, selected, scene3d]);
 
   function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
     event.currentTarget.setPointerCapture(event.pointerId);

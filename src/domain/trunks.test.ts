@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrunks, detachTrunkMember, findTrunkTap } from './trunks';
+import { areTrunksParallel, buildTrunks, detachTrunkMember, findTrunkTap } from './trunks';
 import { validateProject } from './schema';
 import type { Floor, Node } from './types';
 
@@ -100,5 +100,45 @@ describe('automatic trunk network building', () => {
     expect(result.trunks.some(trunk => trunk.id === 'manual-water' && trunk.level === 'wall')).toBe(true);
     expect(result.trunks.filter(trunk => trunk.system === 'water')).toHaveLength(2);
     expect(result.trunks.filter(trunk => trunk.system === 'elec').every(trunk => !trunk.parentId)).toBe(true);
+  });
+});
+
+describe('parallel trunk detection for bundle rendering', () => {
+  const trunk = (points: Array<{ x: number; y: number }>) => ({ points });
+
+  it('detects nearby horizontal trunks with overlapping runs', () => {
+    expect(areTrunksParallel(
+      trunk([{ x: 0, y: 0 }, { x: 4, y: 0 }]),
+      trunk([{ x: 1, y: 0.2 }, { x: 5, y: 0.2 }]),
+    )).toBe(true);
+  });
+
+  it('detects nearby vertical trunks with overlapping runs', () => {
+    expect(areTrunksParallel(
+      trunk([{ x: 0, y: 0 }, { x: 0, y: 3 }]),
+      trunk([{ x: 0.3, y: 1 }, { x: 0.3, y: 4 }]),
+    )).toBe(true);
+  });
+
+  it('rejects perpendicular, distant, and non-overlapping trunks', () => {
+    expect(areTrunksParallel(
+      trunk([{ x: 0, y: 0 }, { x: 4, y: 0 }]),
+      trunk([{ x: 2, y: -2 }, { x: 2, y: 2 }]),
+    )).toBe(false);
+    expect(areTrunksParallel(
+      trunk([{ x: 0, y: 0 }, { x: 4, y: 0 }]),
+      trunk([{ x: 0, y: 1 }, { x: 4, y: 1 }]),
+    )).toBe(false);
+    expect(areTrunksParallel(
+      trunk([{ x: 0, y: 0 }, { x: 2, y: 0 }]),
+      trunk([{ x: 3, y: 0.1 }, { x: 5, y: 0.1 }]),
+    )).toBe(false);
+  });
+
+  it('matches parallel segments inside bent orthogonal trunks', () => {
+    expect(areTrunksParallel(
+      trunk([{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 2 }]),
+      trunk([{ x: 1, y: 0.25 }, { x: 4, y: 0.25 }, { x: 4, y: 3 }]),
+    )).toBe(true);
   });
 });

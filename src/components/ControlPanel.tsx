@@ -100,6 +100,7 @@ export default function ControlPanel({
     heightSpread: Number(settings['scene3d.heightSpread'] ?? 0),
     glow: Number(settings['scene3d.glow'] ?? 55),
     flowSpeed: Number(settings['scene3d.flowSpeed'] ?? 1.0),
+    flow: Boolean(settings['scene3d.flow'] ?? true),
     trunkThickness: Number(settings['scene3d.trunkThickness'] ?? 2),
     quality: String(settings['scene3d.quality'] ?? 'balanced'),
     cutNearWalls: Boolean(settings['scene3d.cutNearWalls'] ?? false),
@@ -243,6 +244,7 @@ export default function ControlPanel({
     onUpdateSetting('scene3d.heightSpread', 0);
     onUpdateSetting('scene3d.glow', 55);
     onUpdateSetting('scene3d.flowSpeed', 1.0);
+    onUpdateSetting('scene3d.flow', true);
     onUpdateSetting('scene3d.trunkThickness', 2);
     onUpdateSetting('scene3d.quality', 'balanced');
     onUpdateSetting('scene3d.cutNearWalls', false);
@@ -472,18 +474,6 @@ export default function ControlPanel({
               onChange={event => onUpdateSetting('scene3d.glow', Number(event.target.value))}
             />
             <strong>{scene3d.glow}</strong>
-          </label>
-          <label>
-            <span>Скорость потоков (×)</span>
-            <input
-              type="range"
-              min="0.5"
-              max="2.0"
-              step="0.1"
-              value={scene3d.flowSpeed}
-              onChange={event => onUpdateSetting('scene3d.flowSpeed', Number(event.target.value))}
-            />
-            <strong>{scene3d.flowSpeed.toFixed(1)}</strong>
           </label>
           <label>
             <span>Толщина трасс (px)</span>
@@ -1158,6 +1148,26 @@ export default function ControlPanel({
             onChange={onToggleHeatmap}
           />
           <span>Тепловая карта нагрузки</span>
+        </label>
+        <label className="control-toggle">
+          <input
+            type="checkbox"
+            checked={scene3d.flow}
+            onChange={event => onUpdateSetting('scene3d.flow', event.target.checked)}
+          />
+          <span>Анимация потоков</span>
+        </label>
+        <label>
+          <span>Скорость потоков (×)</span>
+          <input
+            type="range"
+            min="0"
+            max="3"
+            step="0.1"
+            value={scene3d.flowSpeed}
+            onChange={event => onUpdateSetting('scene3d.flowSpeed', Number(event.target.value))}
+          />
+          <strong>{scene3d.flowSpeed.toFixed(1)}</strong>
         </label>
       </div>
 

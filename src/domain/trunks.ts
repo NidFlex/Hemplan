@@ -105,6 +105,39 @@ function treeFoot(point: Pt, tree: TreeEntry[], system: System, tolerance: numbe
   return best;
 }
 
+export function areTrunksParallel(
+  a: { points: Pt[] },
+  b: { points: Pt[] },
+  tolerance = 0.35,
+  minOverlap = 0.5,
+): boolean {
+  for (let i = 0; i < a.points.length - 1; i++) {
+    const a1 = a.points[i];
+    const a2 = a.points[i + 1];
+    const adx = a2.x - a1.x;
+    const ady = a2.y - a1.y;
+    if (Math.hypot(adx, ady) < 1e-6) continue;
+    const horizontal = Math.abs(adx) >= Math.abs(ady);
+    const aAxis = horizontal ? (a1.y + a2.y) / 2 : (a1.x + a2.x) / 2;
+    const aMin = horizontal ? Math.min(a1.x, a2.x) : Math.min(a1.y, a2.y);
+    const aMax = horizontal ? Math.max(a1.x, a2.x) : Math.max(a1.y, a2.y);
+    for (let j = 0; j < b.points.length - 1; j++) {
+      const b1 = b.points[j];
+      const b2 = b.points[j + 1];
+      const bdx = b2.x - b1.x;
+      const bdy = b2.y - b1.y;
+      if (Math.hypot(bdx, bdy) < 1e-6) continue;
+      if (horizontal !== (Math.abs(bdx) >= Math.abs(bdy))) continue;
+      const bAxis = horizontal ? (b1.y + b2.y) / 2 : (b1.x + b2.x) / 2;
+      if (Math.abs(aAxis - bAxis) > tolerance) continue;
+      const bMin = horizontal ? Math.min(b1.x, b2.x) : Math.min(b1.y, b2.y);
+      const bMax = horizontal ? Math.max(b1.x, b2.x) : Math.max(b1.y, b2.y);
+      if (Math.min(aMax, bMax) - Math.max(aMin, bMin) >= minOverlap) return true;
+    }
+  }
+  return false;
+}
+
 export function findTrunkTap(
   point: Pt,
   memberId: string,

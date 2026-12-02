@@ -529,6 +529,8 @@ export default function App() {
                         onCancelPlacement={cancelCatalogPlacement}
                         onSaveToLibrary={saveSelectedItemToLibrary}
                         showHeatmap={showHeatmap}
+                        flowEnabled={Boolean(project.settings['scene3d.flow'] ?? true)}
+                        flowSpeed={Number(project.settings['scene3d.flowSpeed'] ?? 1)}
                       />
                       <ControlPanel
                         floor={floor}
@@ -562,6 +564,7 @@ export default function App() {
                       selected={selected}
                       routeHeight={routeHeight}
                       settings={project.settings}
+                      showHeatmap={showHeatmap}
                       onUpdateSetting={updateSetting}
                       onSelect={select}
                     />

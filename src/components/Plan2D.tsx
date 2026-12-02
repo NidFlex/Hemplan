@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
 import { buildRooms, openingCenter, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
+import { calculateRoomHeatmap } from '../domain/heatmap';
 import { resolveItemMove } from '../domain/placement';
 import { createOrthogonalRouter } from '../domain/routing';
 import { placeCatalogEntry, type CatalogEntry } from '../domain/catalog';
-import { detachTrunkMember, findTrunkTap } from '../domain/trunks';
+import { areTrunksParallel, detachTrunkMember, findTrunkTap } from '../domain/trunks';
 import {
   filletRoute,
   insertRoutePoint,
@@ -14,7 +15,7 @@ import {
   prepareRouteSegment,
 } from '../domain/route-editing';
 import type { PrintSystem } from '../domain/print-sheets';
-import type { Circuit, Floor, Item, Node, Opening, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
+import type { Circuit, Floor, Item, Node, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
 
 type Tool = 'select' | 'wall' | 'room' | 'contour' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 type RouteKind = 'link' | 'water' | 'drain' | 'vent' | 'trunk';
@@ -60,6 +61,8 @@ type Props = {
   onCancelPlacement: () => void;
   onSaveToLibrary: (item: Item) => void;
   showHeatmap?: boolean;
+  flowEnabled?: boolean;
+  flowSpeed?: number;
 };
 
 const colors = {
@@ -161,54 +164,12 @@ function markerColor(node: Node) {
   return colors.node;
 }
 
-function calculateRoomHeatmap(floor: Floor, rooms: ReturnType<typeof buildRooms>['rooms']) {
-  const heatmap: Record<string, { power: number; opacity: number }> = {};
-  for (const room of rooms) {
-    let power = 0;
-    for (const node of floor.nodes) {
-      const roomAtNode = roomAt({ x: node.x, y: node.y }, floor.walls, floor.openings, floor.roomNames);
-      if (roomAtNode !== room.id) continue;
-      if (['outlet', 'outlet380', 'power'].includes(node.kind)) {
-        let maxWatt = 0;
-        for (const item of floor.items) {
-          const itemWatt = item.watt || 0;
-          if (itemWatt > 0) {
-            const dist = Math.hypot(item.x + item.w / 2 - node.x, item.y + item.h / 2 - node.y);
-            if (dist < 1.1 && itemWatt > maxWatt) {
-              maxWatt = itemWatt;
-            }
-          }
-        }
-        power += Math.max(maxWatt, 150) * (node.count || 1);
-      } else if (['light', 'spot', 'led'].includes(node.kind)) {
-        const watt = node.kind === 'led' ? 25 : node.kind === 'spot' ? 12 : 80;
-        power += watt * (node.count || 1);
-      }
-    }
-    const density = power / Math.max(1, room.area);
-    if (density > 140) {
-      const opacity = Math.min(0.42, Math.max(0.05, (density - 140) / 700));
-      heatmap[room.id] = { power, opacity };
-    }
-  }
-  return heatmap;
-}
-
-function roomAt(point: Pt, walls: Wall[], openings: Opening[], roomNames: Record<string, string>): string | null {
-  const { rooms } = buildRooms({ walls, openings, roomNames });
-  for (const room of rooms) {
-    if (point.x >= room.bbox.x && point.x <= room.bbox.x + room.bbox.w &&
-      point.y >= room.bbox.y && point.y <= room.bbox.y + room.bbox.h) {
-      return room.id;
-    }
-  }
-  return null;
-}
-
 export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet, gridStep,
   onSelect, onChange, onCancelPlacement, onSaveToLibrary, onPrintSheet,
   showHeatmap = false,
+  flowEnabled = true,
+  flowSpeed = 1,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
@@ -371,6 +332,31 @@ export default function Plan2D({
 
     return groups;
   }, [routePaths]);
+
+  // Разведение параллельных магистралей, чтобы пучок читался, а не сливался в одну линию
+  const trunkOffsets = useMemo(() => {
+    const offsets = new Map<string, Pt>();
+    for (const group of trunkGroups) {
+      if (group.length < 2) continue;
+      const first = group[0];
+      let horizontal = true;
+      let longest = -1;
+      for (let index = 0; index < first.points.length - 1; index++) {
+        const dx = first.points[index + 1].x - first.points[index].x;
+        const dy = first.points[index + 1].y - first.points[index].y;
+        const length = Math.hypot(dx, dy);
+        if (length > longest) {
+          longest = length;
+          horizontal = Math.abs(dx) >= Math.abs(dy);
+        }
+      }
+      group.forEach((route, index) => {
+        const shift = (index - (group.length - 1) / 2) * 0.16;
+        offsets.set(route.key, horizontal ? { x: 0, y: shift } : { x: shift, y: 0 });
+      });
+    }
+    return offsets;
+  }, [trunkGroups]);
 
   const geometry = useMemo(() => {
     const points = [
@@ -680,6 +666,7 @@ export default function Plan2D({
       );
       return;
     }
+    if (gesture.kind === 'draw-room' || gesture.kind === 'draw-contour') return;
     const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
     const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
     if (gesture.kind === 'move-item') {
@@ -725,8 +712,6 @@ export default function Plan2D({
         } : node),
       }), { skipHistory: true });
     } else if (gesture.kind === 'move-vent') {
-      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
-      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         ventNodes: current.ventNodes.map(node => node.id === gesture.id ? {
@@ -735,8 +720,6 @@ export default function Plan2D({
         } : node),
       }), { skipHistory: true });
     } else if (gesture.kind === 'move-shaft') {
-      const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
-      const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       onChange(current => ({
         ...current,
         shafts: current.shafts.map(shaft => shaft.id === gesture.id ? { ...shaft, x, y } : shaft),
@@ -1022,6 +1005,10 @@ export default function Plan2D({
           <pattern id="grid-large" width="1" height="1" patternUnits="userSpaceOnUse">
             <path d="M 1 0 H 0 V 1" fill="none" stroke={colors.gridMajor} strokeWidth="0.012" />
           </pattern>
+          <radialGradient id="plan-heat-gradient">
+            <stop offset="0" stopColor="#ff3d8a" stopOpacity="0.5" />
+            <stop offset="1" stopColor="#ff3d8a" stopOpacity="0" />
+          </radialGradient>
         </defs>
         <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="#0b121e" />
         <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-small)" />
@@ -1036,7 +1023,7 @@ export default function Plan2D({
         ))}
 
         {showHeatmap && (() => {
-          const heatmap = calculateRoomHeatmap(floor, rooms);
+          const heatmap = calculateRoomHeatmap(floor);
           return Object.entries(heatmap).map(([roomId, data]) => {
             const room = rooms.find(r => r.id === roomId);
             if (!room) return null;
@@ -1047,8 +1034,8 @@ export default function Plan2D({
                 y={room.bbox.y}
                 width={room.bbox.w}
                 height={room.bbox.h}
-                fill="#ff3d8a"
-                fillOpacity={data.opacity}
+                fill="url(#plan-heat-gradient)"
+                opacity={data.opacity}
                 pointerEvents="none"
               />
             );
@@ -1086,45 +1073,115 @@ export default function Plan2D({
           );
         })}
 
-        {/* Рендеринг трасс с группировкой в пучки */}
-        {routePaths.map(route => route.points.length < 2 ? null : (
-          <g key={route.key} data-system={route.system}>
-            <path
-              data-route-key={route.key}
-              d={routePathData(route.points, routeFillet)}
-              fill="none"
-              stroke={route.color}
-              strokeWidth={tool === 'route' || tool === 'trunk' || (route.kind === 'trunk' && selectedTrunk?.id === route.id) ? '0.075' : '0.035'}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={route.kind === 'trunk' && selectedTrunk?.id === route.id ? 1 : undefined}
-            />
-            {route.tap && (
-              <circle
-                cx={route.tap.x}
-                cy={route.tap.y}
-                r="0.055"
-                fill="#0b121e"
-                stroke={route.color}
-                strokeWidth="0.025"
-                pointerEvents="none"
-              />
-            )}
-            {tool === 'route' && route.points.slice(1, -1).map((point, index) => (
-              <circle
-                key={`${route.key}-point-${index + 1}`}
-                data-route-key={route.key}
-                data-route-index={index + 1}
-                cx={point.x}
-                cy={point.y}
-                r="0.075"
-                fill="#101825"
-                stroke={route.color}
-                strokeWidth="0.03"
-              />
-            ))}
-          </g>
-        ))}
+        {/* Рендеринг трасс: магистрали — пучки как в v43, параллельные разводятся */}
+        {routePaths.map((route, index) => {
+          if (route.points.length < 2) return null;
+          const offset = route.kind === 'trunk' ? trunkOffsets.get(route.key) : undefined;
+          const displayPoints = offset
+            ? route.points.map(point => ({ ...point, x: point.x + offset.x, y: point.y + offset.y }))
+            : route.points;
+          const pathData = routePathData(displayPoints, routeFillet);
+          const trunk = route.kind === 'trunk' ? floor.trunks.find(candidate => candidate.id === route.id) : null;
+          const trunkSelected = trunk != null && selectedTrunk?.id === trunk.id;
+          const memberCount = trunk?.members.length ?? 0;
+          const bandWidth = 0.1 + Math.min(0.16, memberCount * 0.022);
+          const midIndex = Math.floor((displayPoints.length - 1) / 2);
+          const mid = {
+            x: (displayPoints[midIndex].x + displayPoints[midIndex + 1].x) / 2,
+            y: (displayPoints[midIndex].y + displayPoints[midIndex + 1].y) / 2,
+          };
+          return (
+            <g key={route.key} data-system={route.system}>
+              {trunk ? (
+                <>
+                  <path
+                    data-route-key={route.key}
+                    d={pathData}
+                    fill="none"
+                    stroke={route.color}
+                    strokeWidth={bandWidth}
+                    strokeOpacity={trunkSelected ? 0.42 : 0.2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d={pathData}
+                    fill="none"
+                    stroke={route.color}
+                    strokeWidth="0.016"
+                    strokeOpacity={trunkSelected ? 0.95 : 0.5}
+                    strokeDasharray="0.18 0.12"
+                    pointerEvents="none"
+                  />
+                  <text
+                    x={mid.x}
+                    y={mid.y - bandWidth / 2 - 0.05}
+                    textAnchor="middle"
+                    fill={route.color}
+                    fontSize="0.085"
+                    fontFamily="monospace"
+                    fontWeight="700"
+                    paintOrder="stroke"
+                    stroke="#0b121e"
+                    strokeWidth="0.035"
+                    pointerEvents="none"
+                  >{memberCount} каб.</text>
+                </>
+              ) : (
+                <path
+                  data-route-key={route.key}
+                  d={pathData}
+                  fill="none"
+                  stroke={route.color}
+                  strokeWidth={tool === 'route' || tool === 'trunk' ? '0.075' : '0.035'}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+              {flowEnabled && flowSpeed > 0 && route.kind !== 'drain' && route.kind !== 'trunk' && (
+                <path
+                  className="plan-flow"
+                  d={pathData}
+                  fill="none"
+                  stroke={route.color}
+                  strokeWidth="0.02"
+                  strokeOpacity="0.95"
+                  strokeLinecap="round"
+                  strokeDasharray="0.09 0.34"
+                  pointerEvents="none"
+                  style={{
+                    animationDuration: `${1 / flowSpeed}s`,
+                    animationDelay: `${(-index * 0.05) / (0.43 * flowSpeed)}s`,
+                  }}
+                />
+              )}
+              {route.tap && (
+                <circle
+                  cx={route.tap.x}
+                  cy={route.tap.y}
+                  r="0.055"
+                  fill="#0b121e"
+                  stroke={route.color}
+                  strokeWidth="0.025"
+                  pointerEvents="none"
+                />
+              )}
+              {tool === 'route' && route.points.slice(1, -1).map((point, index) => (
+                <circle
+                  key={`${route.key}-point-${index + 1}`}
+                  data-route-key={route.key}
+                  data-route-index={index + 1}
+                  cx={point.x}
+                  cy={point.y}
+                  r="0.075"
+                  fill="#101825"
+                  stroke={route.color}
+                  strokeWidth="0.03"
+                />
+              ))}
+            </g>
+          );
+        })}
 
         {floor.items.map((item: Item) => {
           const isSelected = selected?.kind === 'item' && selected.id === item.id;
