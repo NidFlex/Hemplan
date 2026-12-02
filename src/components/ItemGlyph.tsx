@@ -24,6 +24,70 @@ export function itemSymbol(item: Item, fill: string, stroke: string) {
     const points = item.poly.map(point => `${point.x},${point.y}`).join(' ');
     const cx = w / 2;
     const cy = h / 2;
+    if (kind === 'sofa' && item.poly.length === 6) {
+      const armWidth = item.poly[3].x;
+      const armDepth = item.poly[2].y;
+      const endDepth = h - armDepth;
+      const back = Math.min(item.back ?? 0.2, Math.min(w, h) * 0.22, armWidth * 0.24, armDepth * 0.24, endDepth * 0.24);
+      const inset = Math.min(0.06, Math.min(w, h) * 0.08, armWidth * 0.12, armDepth * 0.12, endDepth * 0.12);
+      const horizontalSeat = { x: back + inset, y: back + inset, width: w - back * 2 - inset * 2, height: armDepth - back * 2 - inset * 2 };
+      const verticalSeat = { x: back + inset, y: armDepth + inset, width: armWidth - back * 2 - inset * 2, height: h - armDepth - back - inset * 2 };
+      return (
+        <>
+          <polygon points={points} fill={fill} fillOpacity=".92" stroke={stroke} strokeWidth="0.02" />
+          <rect x="0" y="0" width={w} height={back} rx="0.05" fill={dark} />
+          <rect x="0" y="0" width={back} height={h} rx="0.05" fill={dark} />
+          <rect x={w - back} y="0" width={back} height={armDepth} rx="0.05" fill={dark} />
+          <rect x="0" y={h - back} width={armWidth} height={back} rx="0.05" fill={dark} />
+          <rect {...horizontalSeat} rx="0.06" fill={light} stroke={stroke} strokeWidth="0.012" />
+          <line x1={horizontalSeat.x + horizontalSeat.width / 2} y1={horizontalSeat.y + 0.03} x2={horizontalSeat.x + horizontalSeat.width / 2} y2={horizontalSeat.y + horizontalSeat.height - 0.03} stroke={stroke} strokeWidth="0.014" />
+          <rect {...verticalSeat} rx="0.06" fill={light} stroke={stroke} strokeWidth="0.012" />
+          <line x1={verticalSeat.x + 0.03} y1={verticalSeat.y + verticalSeat.height / 2} x2={verticalSeat.x + verticalSeat.width - 0.03} y2={verticalSeat.y + verticalSeat.height / 2} stroke={stroke} strokeWidth="0.014" />
+        </>
+      );
+    }
+    if (kind === 'sofa' && item.poly.length === 8) {
+      const leftArm = item.poly[5].x;
+      const openingY = item.poly[4].y;
+      const armDepth = h - openingY;
+      const back = Math.min(item.back ?? 0.2, Math.min(w, h) * 0.2, leftArm * 0.24, armDepth * 0.24, openingY * 0.24);
+      const inset = Math.min(0.06, Math.min(w, h) * 0.08, leftArm * 0.12, armDepth * 0.12, openingY * 0.12);
+      const seatY = back + inset;
+      const centerSeat = { x: leftArm + back + inset, y: seatY, width: w - leftArm * 2 - back * 2 - inset * 2, height: openingY - seatY - inset };
+      const armSeat = { y: openingY + inset, height: armDepth - back - inset * 2 };
+      return (
+        <>
+          <polygon points={points} fill={fill} fillOpacity=".92" stroke={stroke} strokeWidth="0.02" />
+          <rect x="0" y="0" width={w} height={back} rx="0.05" fill={dark} />
+          <rect x="0" y={back} width={back} height={h - back} rx="0.05" fill={dark} />
+          <rect x={w - back} y={back} width={back} height={h - back} rx="0.05" fill={dark} />
+          <rect {...centerSeat} rx="0.06" fill={light} stroke={stroke} strokeWidth="0.012" />
+          <rect x={back + inset} {...armSeat} width={leftArm - back - inset * 2} rx="0.06" fill={light} stroke={stroke} strokeWidth="0.012" />
+          <rect x={w - leftArm + inset} {...armSeat} width={leftArm - back - inset * 2} rx="0.06" fill={light} stroke={stroke} strokeWidth="0.012" />
+        </>
+      );
+    }
+    if (kind === 'tub') {
+      return (
+        <>
+          <polygon points={points} fill={glyph.linen} stroke={stroke} strokeWidth="0.022" />
+          <ellipse cx={cx} cy={cy} rx={w * 0.43} ry={h * 0.37} fill={glyph.glass} fillOpacity=".3" stroke={glyph.water} strokeWidth="0.018" />
+          <ellipse cx={cx} cy={cy} rx={w * 0.37} ry={h * 0.3} fill="none" stroke={glyph.water} strokeWidth="0.012" />
+          <circle cx={w * 0.78} cy={cy} r={Math.min(w, h) * 0.045} fill={stroke} />
+        </>
+      );
+    }
+    if ((kind === 'wardrobe' || kind === 'cab') && item.poly.length === 13) {
+      return (
+        <>
+          <polygon points={points} fill={fill} fillOpacity=".92" stroke={stroke} strokeWidth="0.02" />
+          <polygon points={points} fill="none" stroke={light} strokeWidth="0.012" transform={`translate(${cx * 0.06} ${cy * 0.06}) scale(0.94)`} />
+          <line x1={w * 0.48} y1={h * 0.08} x2={w * 0.48} y2={h * 0.92} stroke={stroke} strokeWidth="0.016" />
+          <circle cx={w * 0.43} cy={cy} r={Math.min(w, h) * 0.03} fill={stroke} />
+          <circle cx={w * 0.53} cy={cy} r={Math.min(w, h) * 0.03} fill={stroke} />
+        </>
+      );
+    }
     const plates = kind === 'desk' || kind === 'coffee'
       ? [0, 1, 2, 3, 4, 5].map(index => {
         const angle = index / 6 * Math.PI * 2;
@@ -35,7 +99,6 @@ export function itemSymbol(item: Item, fill: string, stroke: string) {
         <polygon points={points} fill={fill} fillOpacity=".92" stroke={stroke} strokeWidth="0.02" />
         <polygon points={points} fill="none" stroke={light} strokeWidth="0.012" transform={`translate(${cx * 0.06} ${cy * 0.06}) scale(0.94)`} />
         {plates}
-        {kind === 'tub' && <circle cx={cx} cy={cy} r={Math.min(w, h) * 0.06} fill={glyph.room} fillOpacity=".5" />}
       </>
     );
   }

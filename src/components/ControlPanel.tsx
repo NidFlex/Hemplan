@@ -540,7 +540,7 @@ export default function ControlPanel({
       <details className="control-section" open>
         <summary><strong>КАСТОМ</strong></summary>
         <div className="control-buttons">
-          <button type="button" onClick={onOpenConstructor}>✚ Конструктор объекта</button>
+          <button type="button" onClick={onOpenConstructor}>✚ Конструктор мебели</button>
         </div>
       </details>
     </section>

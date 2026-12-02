@@ -1,4 +1,4 @@
-import { itemPolygon, solidPolygonsIntersect, wallFrame, wallPolygon } from './geometry';
+import { itemPolygon, projectPointToWall, solidPolygonsIntersect, wallFrameAt, wallPolygon } from './geometry';
 import type { Floor, Item, Pt } from './types';
 
 const wallMountedKinds = new Set(['ac', 'panel', 'towel', 'hood', 'screen', 'shelf']);
@@ -49,16 +49,12 @@ function collidesWithItem(floor: Pick<Floor, 'items'>, item: Item, x: number, y:
 function nearestWall(floor: Pick<Floor, 'walls'>, point: Pt) {
   let nearest: { wall: Floor['walls'][number]; ux: number; uy: number; nx: number; ny: number; x: number; y: number; t: number; distance: number } | null = null;
   for (const wall of floor.walls) {
-    const dx = wall.b.x - wall.a.x;
-    const dy = wall.b.y - wall.a.y;
-    const length = Math.hypot(dx, dy);
-    if (length === 0) continue;
-    const ux = dx / length, uy = dy / length;
-    const rawT = (point.x - wall.a.x) * ux + (point.y - wall.a.y) * uy;
-    const t = Math.max(0, Math.min(length, rawT));
-    const x = wall.a.x + ux * t, y = wall.a.y + uy * t;
-    let distance = Math.hypot(point.x - x, point.y - y);
-    if (rawT < -0.3 || rawT > length + 0.3) distance += 2;
+    const projection = projectPointToWall(point, wall);
+    const frame = wallFrameAt(wall, projection.offset);
+    const { x, y } = projection.point;
+    const { ux, uy } = frame;
+    const t = projection.offset;
+    const distance = projection.distance;
     if (!nearest || distance < nearest.distance) {
       nearest = { wall, ux, uy, nx: -uy, ny: ux, x, y, t, distance };
     }
@@ -78,8 +74,6 @@ function magnetPosition(
   const nearest = nearestWall(floor, center);
   if (!nearest) return null;
   const { wall, ux, uy, nx, ny } = nearest;
-  const rawT = (center.x - wall.a.x) * ux + (center.y - wall.a.y) * uy;
-  if (rawT < -Math.min(item.w, item.h) / 2 - 0.05 || rawT > Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y) + Math.min(item.w, item.h) / 2 + 0.05) return null;
   const dot = (center.x - nearest.x) * nx + (center.y - nearest.y) * ny;
   const side = dot >= 0 ? 1 : -1;
   let rot = item.rot;
@@ -102,22 +96,23 @@ function magnetPosition(
   // Угловой магнит: вторая перпендикулярная стена — вплотную к обеим
   for (const other of floor.walls) {
     if (other.id === wall.id) continue;
-    const frame = wallFrame(other);
+    const projection = projectPointToWall({ x: centerX, y: centerY }, other);
+    const frame = wallFrameAt(other, projection.offset);
     if (Math.abs(frame.nx * nx + frame.ny * ny) > 0.2) continue;
     const halfOther = Math.abs(item.w / 2 * (cos * frame.nx + sin * frame.ny)) +
       Math.abs(item.h / 2 * (-sin * frame.nx + cos * frame.ny));
-    const dotOther = (centerX - other.a.x) * frame.nx + (centerY - other.a.y) * frame.ny;
+    const dotOther = (centerX - projection.point.x) * frame.nx + (centerY - projection.point.y) * frame.ny;
     const sideOther = dotOther >= 0 ? 1 : -1;
     const gapOther = Math.abs(dotOther) - other.thickness / 2 - halfOther;
     if (gapOther > Math.max(0, options.magnetDistance) || gapOther < -0.14) continue;
     const targetOther = other.thickness / 2 + halfOther + options.wallGap;
-    const tangent = (centerX - other.a.x) * frame.ux + (centerY - other.a.y) * frame.uy;
-    centerX = other.a.x + frame.ux * tangent + frame.nx * sideOther * targetOther;
-    centerY = other.a.y + frame.uy * tangent + frame.ny * sideOther * targetOther;
+    centerX = projection.point.x + frame.nx * sideOther * targetOther;
+    centerY = projection.point.y + frame.ny * sideOther * targetOther;
   }
-  const tangentBack = (centerX - wall.a.x) * ux + (centerY - wall.a.y) * uy;
-  centerX = wall.a.x + ux * tangentBack + nx * side * target;
-  centerY = wall.a.y + uy * tangentBack + ny * side * target;
+  const projection = projectPointToWall({ x: centerX, y: centerY }, wall);
+  const wallFrame = wallFrameAt(wall, projection.offset);
+  centerX = projection.point.x + wallFrame.nx * side * target;
+  centerY = projection.point.y + wallFrame.ny * side * target;
   return { x: centerX - item.w / 2, y: centerY - item.h / 2, rot };
 }
 

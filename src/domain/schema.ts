@@ -8,9 +8,13 @@ export const wallSchema = z.object({
   id: z.string().min(1),
   a: ptSchema,
   b: ptSchema,
+  arcMid: ptSchema.optional(),
   thickness: finite.nonnegative(),
   kind: z.enum(['ext', 'int', 'part']),
   height: finite.nonnegative(),
+  material: z.enum(['concrete', 'brick', 'block', 'gypsum', 'wood', 'glass', 'other']).optional(),
+  loadBearing: z.boolean().optional(),
+  demolishable: z.boolean().optional(),
   extra: extraSchema,
 }).strict();
 
@@ -24,6 +28,7 @@ export const openingSchema = z.object({
   sill: finite.nonnegative(),
   side: finite.optional(),
   hinge: z.enum(['a', 'b']).optional(),
+  mount: z.enum(['center', 'side-a', 'side-b']).optional(),
   label: z.string().optional(),
   gap: finite.nonnegative().optional(),
   extra: extraSchema,

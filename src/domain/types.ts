@@ -1,14 +1,19 @@
 export type Pt = { x: number; y: number };
 export type System = 'elec' | 'water' | 'drain' | 'vent';
 export type RouteRole = 'trunk' | 'branch' | 'tap';
+export type WallMaterial = 'concrete' | 'brick' | 'block' | 'gypsum' | 'wood' | 'glass' | 'other';
 
 export type Wall = {
   id: string;
   a: Pt;
   b: Pt;
+  arcMid?: Pt;
   thickness: number;
   kind: 'ext' | 'int' | 'part';
   height: number;
+  material?: WallMaterial;
+  loadBearing?: boolean;
+  demolishable?: boolean;
   extra?: Record<string, unknown>;
 };
 
@@ -22,6 +27,7 @@ export type Opening = {
   sill: number;
   side?: number;
   hinge?: 'a' | 'b';
+  mount?: 'center' | 'side-a' | 'side-b';
   gap?: number;
   label?: string;
   extra?: Record<string, unknown>;

@@ -22,6 +22,7 @@ function routeFor(
   manual: Pt[] | undefined,
   start: Pt,
   end: Pt,
+  system: TrunkSystem,
 ): Pt[] {
   if (manual && manual.length > 1) {
     const points = manual.map(({ x, y }) => ({ x, y }));
@@ -29,7 +30,8 @@ function routeFor(
     points[points.length - 1] = { x: end.x, y: end.y };
     return orthogonalizeRoute(points);
   }
-  return routeOrthogonal(floor, start, end).map(({ x, y }) => ({ x, y }));
+  return routeOrthogonal(floor, start, end, { allowWallCrossing: system !== 'elec' })
+    .map(({ x, y }) => ({ x, y }));
 }
 
 function collectPaths(floor: Floor): TrunkPath[] {
@@ -57,7 +59,7 @@ function collectPaths(floor: Floor): TrunkPath[] {
       const manual = link?.waypoints.length
         ? [segment.from, ...link.waypoints, segment.to]
         : undefined;
-      const route = routeFor(floor, manual, segment.from, segment.to);
+      const route = routeFor(floor, manual, segment.from, segment.to, 'elec');
       points.push(...(points.length ? route.slice(1) : route));
     }
     if (points.length > 1) paths.push({ id: node.id, system: 'elec', points });
@@ -66,7 +68,7 @@ function collectPaths(floor: Floor): TrunkPath[] {
   for (const node of floor.waterNodes) {
     if (!node.cold && !node.hot) continue;
     const end = { x: node.x, y: node.y };
-    const points = routeFor(floor, node.waypoints, floor.collector, end);
+    const points = routeFor(floor, node.waypoints, floor.collector, end, 'water');
     if (points.length > 1) paths.push({ id: node.id, system: 'water', points });
   }
 
@@ -74,7 +76,7 @@ function collectPaths(floor: Floor): TrunkPath[] {
     if (node.type === 'supply') continue;
     const shaft = floor.shafts.find(candidate => candidate.id === node.shaftId);
     if (!shaft) continue;
-    const points = routeFor(floor, node.waypoints, shaft, node);
+    const points = routeFor(floor, node.waypoints, shaft, node, 'vent');
     if (points.length > 1) paths.push({ id: node.id, system: 'vent', points });
   }
   return paths;

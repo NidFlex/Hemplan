@@ -58,6 +58,20 @@ describe('electrical auto-linking', () => {
     expect(ovenLink?.cable).toBe('5x6');
   });
 
+  it('keeps a user-selected junction box as the outlet feed', () => {
+    const input = makeFloor([
+      makeNode('panel', 'panel', 0, 0),
+      makeNode('near-box', 'jbox', 1, 0),
+      makeNode('chosen-box', 'jbox', 5, 0),
+      makeNode('outlet', 'outlet', 2, 0, { feedId: 'chosen-box' }),
+    ]);
+
+    const linked = autoLinkFloor(input, circuits);
+
+    expect(linked.nodes.find(node => node.id === 'outlet')?.feedId).toBe('chosen-box');
+    expect(linked.links.find(link => link.toId === 'outlet')?.fromId).toBe('chosen-box');
+  });
+
   it('leaves a floor unchanged when it has no panel', () => {
     const input = makeFloor([makeNode('lamp', 'light', 1, 1)]);
 

@@ -57,14 +57,21 @@ function extras(source: Dict, recognized: string[]): Record<string, unknown> | u
 function mapWall(value: unknown, index: number): Wall {
   const source = object(value);
   const kind = source.kind === 'int' || source.kind === 'part' ? source.kind : 'ext';
+  const material = ['concrete', 'brick', 'block', 'gypsum', 'wood', 'glass', 'other'].includes(String(source.material))
+    ? source.material as Wall['material']
+    : kind === 'ext' ? 'concrete' : kind === 'part' ? 'gypsum' : 'brick';
   return {
     id: text(source.id, `wall-${index + 1}`),
     a: point(source.a),
     b: point(source.b),
+    arcMid: source.arcMid && typeof source.arcMid === 'object' ? point(source.arcMid) : undefined,
     thickness: number(source.thickness ?? source.t, 0.12),
     kind,
     height: number(source.height ?? source.h, 2.7),
-    extra: extras(source, ['id', 'a', 'b', 'thickness', 't', 'kind', 'height', 'h', 'extra']),
+    material,
+    loadBearing: bool(source.loadBearing, kind === 'ext'),
+    demolishable: bool(source.demolishable, kind === 'part'),
+    extra: extras(source, ['id', 'a', 'b', 'arcMid', 'thickness', 't', 'kind', 'height', 'h', 'material', 'loadBearing', 'demolishable', 'extra']),
   };
 }
 
@@ -83,9 +90,10 @@ function mapOpening(value: unknown, index: number): Opening {
     sill: Math.max(0, number(source.sill, 0)),
     side: typeof source.side === 'number' ? source.side : undefined,
     hinge: source.hinge === 'b' ? 'b' : source.hinge === 'a' ? 'a' : undefined,
+    mount: source.mount === 'side-a' || source.mount === 'side-b' ? source.mount : source.mount === 'center' ? 'center' : undefined,
     gap: typeof source.gap === 'number' ? Math.max(0, source.gap) : undefined,
     label: typeof source.label === 'string' ? source.label : undefined,
-    extra: extras(source, ['id', 'wallId', 'wall', 'type', 'offset', 'off', 'width', 'w', 'height', 'h', 'sill', 'side', 'hinge', 'gap', 'label', 'extra']),
+    extra: extras(source, ['id', 'wallId', 'wall', 'type', 'offset', 'off', 'width', 'w', 'height', 'h', 'sill', 'side', 'hinge', 'mount', 'gap', 'label', 'extra']),
   };
 }
 

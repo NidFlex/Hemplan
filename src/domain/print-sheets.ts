@@ -233,7 +233,7 @@ export function createPrintSheetData(
       },
     ];
   }
-  if (system === 'elec' || system === 'sockets') {
+  if (system === 'elec') {
     tables.push({
       title: 'Рамки и посты (блоки механизмов)',
       headers: ['Рамка', 'Кол-во, шт'],
@@ -276,6 +276,12 @@ export { printSheetLegend, type LegendEntry } from './legend';
 
 export type PrintNodeMark = { id: string; x: number; y: number; h: number; kind: string };
 
+export function printablePlanSystems(system: PrintSystem): string[] {
+  if (system === 'elec') return ['elec', 'electrical', 'lighting', 'sockets'];
+  if (system === 'water') return ['water', 'drain'];
+  return [system];
+}
+
 export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem, nodes: PrintNodeMark[] = []): string {
   const clone = svg.cloneNode(true) as SVGSVGElement;
   const viewBox = svg.viewBox.baseVal;
@@ -285,11 +291,21 @@ export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem, nodes:
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('width', '1400');
   clone.setAttribute('height', String(Math.round(1400 * viewBox.height / viewBox.width)));
-  const keepSystems = system === 'elec' ? ['elec', 'lighting', 'sockets'] : [system];
+  clone.querySelectorAll<SVGElement>('[data-kind="plan-grid"]').forEach(element => element.remove());
+  const background = clone.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  background.setAttribute('x', String(viewBox.x));
+  background.setAttribute('y', String(viewBox.y));
+  background.setAttribute('width', String(viewBox.width));
+  background.setAttribute('height', String(viewBox.height));
+  background.setAttribute('fill', '#ffffff');
+  const definitions = clone.querySelector('defs');
+  clone.insertBefore(background, definitions?.nextSibling ?? clone.firstChild);
+  const keepSystems = printablePlanSystems(system);
   clone.querySelectorAll<SVGElement>('[data-system]').forEach(element => {
     if (!keepSystems.includes(element.getAttribute('data-system') ?? '')) element.remove();
   });
   clone.querySelectorAll<SVGElement>('[data-resize-corner]').forEach(element => element.remove());
+  clone.querySelectorAll<SVGElement>('[data-kind="item-annotation"]').forEach(element => element.remove());
   if (system === 'elec') {
     // На листе электрики мебель не нужна: только контур, узлы и трассы
     clone.querySelectorAll<SVGElement>('[data-kind="item"]').forEach(element => element.remove());

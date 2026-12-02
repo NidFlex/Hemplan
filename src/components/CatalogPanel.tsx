@@ -5,9 +5,8 @@ import {
   type CatalogCategory,
   type CatalogEntry,
 } from '../domain/catalog';
-import { cabinetCatalogEntry, createCabinetModule, type CabinetModule } from '../domain/cabinet';
+import { createCabinetModule, type CabinetModule } from '../domain/cabinet';
 import { libraryEntryToCatalogEntry } from '../domain/project-library';
-import CabinetConstructor from './CabinetConstructor';
 import PhotoRecognitionPanel from './PhotoRecognitionPanel';
 import type { PhotoFeatures } from '../domain/photo-recognition';
 
@@ -15,27 +14,27 @@ type Props = {
   activeEntryId: string | null;
   library: Record<string, unknown>[];
   onChoose: (entry: CatalogEntry) => void;
+  onOpenConstructor: (initialModule?: CabinetModule) => void;
   onRemoveLibraryEntry: (id: string) => void;
-  onSaveCabinet: (module: CabinetModule) => void;
 };
 
 const symbols: Record<string, string> = {
   fridge: '❄', cooktop: '🔥', oven: '♨', hood: '🌀', microwave: '◉',
-  sink: '◉', dishwasher: '≋', coffee: '☕', stool: '▢',
+  mw: '◉', sink: '◉', dishwasher: '≋', dw: '≋', coffee: '☕', stool: '▢',
   bed: '▭', sofa: '▬', desk: '▤', chair: '◫', wardrobe: '▥',
-  nightstand: '▫', console: '▭', rug: '▦', plant: '❋', lamp: '✺',
+  nightstand: '▫', night: '▫', console: '▭', rug: '▦', plant: '❋', lamp: '✺',
   tub: '◻', shower: '◈', wc: '◉', basin: '◉', bidet: '◉',
   washer: '⊚', dryer: '⊚', boiler: '◉', 'towel-rail': '≡',
-  tv: '▣', screen: '▭', projector: '◉', soundbar: '▬',
-  speaker: '◉', router: '◉', 'robot-vacuum': '◔', 'air-conditioner': '❄',
+  towel: '≡', tv: '▣', tvset: '▣', screen: '▭', projector: '◉', ust: '◉', soundbar: '▬',
+  speaker: '◉', alice: '◉', router: '◉', 'robot-vacuum': '◔', robot: '◔', 'air-conditioner': '❄', ac: '❄',
   charger: '⚡',
-  panel: '⊞', 'junction-box': '⊞', outlet: '⊙', 'outlet-380': '⚡',
-  usb: '⊙', 'smart-outlet': '⊙', switch: '⌁', 'pass-switch': '⌁',
+  panel: '⊞', 'junction-box': '⊞', jbox: '⊞', outlet: '⊙', outlet_hi: '⊙', 'outlet-380': '⚡', outlet380: '⚡',
+  usb: '⊙', smart: '⊙', 'smart-outlet': '⊙', switch: '⌁', pass: '⌁', 'pass-switch': '⌁',
   light: '✳', spot: '✦', led: '≋', sensor: '◉',
-  rj45: '⌘', 'tv-antenna': '⌁', hdmi: '⌁',
+  rj45: '⌘', hdmi: '⌁', power: '⚡', ac_out: '❄',
   'power-outlet': '⚡', 'ac-outlet': '❄',
-  'water-point': '◍', 'cold-water': '◍', 'hot-water': '◍', drain: '⊘',
-  fan: '❋', grille: '▦', 'kitchen-hood': '❋', 'supply-valve': '◈',
+  'water-point': '◍', wpoint: '◍', 'cold-water': '◍', wcold: '◍', 'hot-water': '◍', whot: '◍', drain: '⊘',
+  fan: '❋', grille: '▦', 'kitchen-hood': '❋', supply: '◈', 'supply-valve': '◈',
   'vent-shaft': '▥',
   module: '▦',
 };
@@ -73,14 +72,12 @@ export default function CatalogPanel({
   activeEntryId,
   library,
   onChoose,
+  onOpenConstructor,
   onRemoveLibraryEntry,
-  onSaveCabinet,
 }: Props) {
   const [activeCategory, setActiveCategory] = useState<CatalogCategory>('kitchen');
   const [search, setSearch] = useState('');
-  const [cabinetOpen, setCabinetOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
-  const [cabinetInitial, setCabinetInitial] = useState<CabinetModule | undefined>(undefined);
 
   const libraryEntries = useMemo(() => {
     return library
@@ -99,17 +96,6 @@ export default function CatalogPanel({
     return source.filter(entry => matchesSearch(entry, search));
   }, [activeCategory, baseEntries, libraryEntries, search]);
 
-  function handlePlaceCabinet(module: CabinetModule) {
-    const entry = cabinetCatalogEntry(module);
-    onChoose(entry);
-    setCabinetOpen(false);
-    setCabinetInitial(undefined);
-  }
-
-  function handleSaveCabinet(module: CabinetModule) {
-    onSaveCabinet(module);
-  }
-
   function handlePhotoCreateCabinet(
     entry: Extract<CatalogEntry, { kind: 'item' }>,
     features: PhotoFeatures,
@@ -123,16 +109,15 @@ export default function CatalogPanel({
       initial.bc = features.pal[0].c;
       initial.fc = features.pal[0].c;
     }
-    setCabinetInitial(initial);
     setPhotoOpen(false);
-    setCabinetOpen(true);
+    onOpenConstructor(initial);
   }
 
   return (
     <div className="catalog-panel">
       <div className="catalog-top-actions">
-        <button type="button" onClick={() => { setCabinetInitial(undefined); setCabinetOpen(true); }}>
-          ✚ Свой шкаф
+        <button type="button" onClick={() => onOpenConstructor()}>
+          ✎ Конструктор мебели
         </button>
         <button type="button" onClick={() => setPhotoOpen(true)}>
           📷 По фото
@@ -203,19 +188,6 @@ export default function CatalogPanel({
       <p className="catalog-help">
         Клик по карточке — размещение на плане · Shift+клик — серия · Q/E — поворот · Esc — отмена
       </p>
-
-      {cabinetOpen && (
-        <div className="catalog-modal-backdrop" onClick={() => { setCabinetOpen(false); setCabinetInitial(undefined); }}>
-          <div className="catalog-modal" onClick={event => event.stopPropagation()}>
-            <CabinetConstructor
-              initialModule={cabinetInitial}
-              onSave={handleSaveCabinet}
-              onPlace={handlePlaceCabinet}
-              onClose={() => { setCabinetOpen(false); setCabinetInitial(undefined); }}
-            />
-          </div>
-        </div>
-      )}
 
       {photoOpen && (
         <div className="catalog-modal-backdrop" onClick={() => setPhotoOpen(false)}>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCabinetParts, normalizeCabinetModule } from '../domain/cabinet';
 import { shade } from '../domain/color';
 import { buildItemParts } from '../domain/item-models';
-import { buildRooms, itemPolygon, wallFrame } from '../domain/geometry';
+import { buildRooms, itemPolygon, openingCenter, openingEndpoints, wallFrame, wallFrameAt, wallPointAt, wallPolygon, wallStripPolygon } from '../domain/geometry';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { projectPoint3D, type Camera3D } from '../domain/isometric';
 import { findTrunkTap } from '../domain/trunks';
@@ -104,7 +104,7 @@ const colors = {
 };
 
 function floorBounds(walls: Floor['walls']): Bounds {
-  const points = walls.flatMap(wall => [wall.a, wall.b]);
+  const points = walls.flatMap(wall => wallPolygon(wall));
   if (!points.length) return { x: 0, y: 0, width: 8, height: 6 };
   const xs = points.map(point => point.x);
   const ys = points.map(point => point.y);
@@ -155,16 +155,7 @@ function rotateCabinetPart(item: Item, part: { x: number; y: number; w: number; 
 }
 
 function segmentPolygon(wall: Floor['walls'][number], start: number, end: number): Pt[] {
-  const frame = wallFrame(wall);
-  const half = wall.thickness / 2;
-  const startPoint = { x: wall.a.x + frame.ux * start, y: wall.a.y + frame.uy * start };
-  const endPoint = { x: wall.a.x + frame.ux * end, y: wall.a.y + frame.uy * end };
-  return [
-    { x: startPoint.x + frame.nx * half, y: startPoint.y + frame.ny * half },
-    { x: endPoint.x + frame.nx * half, y: endPoint.y + frame.ny * half },
-    { x: endPoint.x - frame.nx * half, y: endPoint.y - frame.ny * half },
-    { x: startPoint.x - frame.nx * half, y: startPoint.y - frame.ny * half },
-  ];
+  return wallStripPolygon(wall, start, end);
 }
 
 function itemColor(kind: string) {
@@ -406,14 +397,24 @@ export default function Plan3D({
           }))
           .filter(entry => entry.end > entry.start);
         const boundaries = [...new Set([0, frame.length, ...wallOpenings.flatMap(entry => [entry.start, entry.end])])].sort((a, b) => a - b);
-        const facing = frame.nx * -Math.sin(camera.rotation * Math.PI / 180) +
-          frame.ny * -Math.cos(camera.rotation * Math.PI / 180);
+        const middleFrame = wallFrameAt(wall, frame.length / 2);
+        const facing = middleFrame.nx * -Math.sin(camera.rotation * Math.PI / 180) +
+          middleFrame.ny * -Math.cos(camera.rotation * Math.PI / 180);
 
         // Используем scene3d.wallHeight и scene3d.cutaway
         const wallTop = scene3d.cutaway > 0 && wall.kind === 'ext' && facing > 0.12
           ? Math.min(scene3d.wallHeight, scene3d.wallHeight - scene3d.cutaway / 100)
           : scene3d.wallHeight;
-        const wallColor = wall.kind === 'ext' ? colors.exterior : colors.interior;
+        const materialColors: Record<string, string> = {
+          concrete: colors.exterior,
+          brick: '#a26d61',
+          block: '#9eacbd',
+          gypsum: colors.interior,
+          wood: '#a8753d',
+          glass: colors.glass,
+          other: colors.interior,
+        };
+        const wallColor = wall.material ? materialColors[wall.material] ?? colors.interior : wall.kind === 'ext' ? colors.exterior : colors.interior;
 
         for (let index = 0; index < boundaries.length - 1; index++) {
           const start = boundaries[index];
@@ -431,11 +432,12 @@ export default function Plan3D({
           addFace(polygon, 0, sill, wallColor);
           addFace(polygon, openingTop, wallTop, wallColor);
         }
+        const wallMiddle = wallPointAt(wall, frame.length / 2);
         if (isSelected(selected, 'wall', wall.id)) {
-          const point = project({ x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2, z: wallTop });
+          const point = project({ ...wallMiddle, z: wallTop });
           hits.push({ x: point.x, y: point.y, radius: 25, depth: point.depth + 0.5, selection: { kind: 'wall', id: wall.id } });
         } else {
-          addHit({ x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2, z: wallTop * 0.65 }, 10, { kind: 'wall', id: wall.id });
+          addHit({ ...wallMiddle, z: wallTop * 0.65 }, 10, { kind: 'wall', id: wall.id });
         }
       }
 
@@ -497,16 +499,8 @@ export default function Plan3D({
       for (const opening of floor.openings) {
         const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
         if (!wall || (opening.type !== 'window' && opening.type !== 'glass')) continue;
-        const frame = wallFrame(wall);
-        const half = opening.width / 2;
-        const center = {
-          x: wall.a.x + frame.ux * opening.offset,
-          y: wall.a.y + frame.uy * opening.offset,
-        };
-        const pane = [
-          { x: center.x - frame.ux * half, y: center.y - frame.uy * half },
-          { x: center.x + frame.ux * half, y: center.y + frame.uy * half },
-        ];
+        const center = openingCenter(wall, opening);
+        const pane = openingEndpoints(wall, opening);
         glassPanels.push({
           lower: pane.map(point => project({ ...point, z: opening.sill })),
           upper: pane.map(point => project({ ...point, z: opening.sill + opening.height })),
@@ -748,9 +742,9 @@ export default function Plan3D({
           context.fillStyle = '#d3deeb';
           context.fillText(room.name, point.x, point.y);
           context.font = '10px monospace';
-          context.strokeText(`${room.area.toFixed(1)} м²`, point.x, point.y + 14);
+          context.strokeText(`${room.bbox.w.toFixed(2)} × ${room.bbox.h.toFixed(2)} м · ${room.area.toFixed(1)} м²`, point.x, point.y + 14);
           context.fillStyle = '#8797ad';
-          context.fillText(`${room.area.toFixed(1)} м²`, point.x, point.y + 14);
+          context.fillText(`${room.bbox.w.toFixed(2)} × ${room.bbox.h.toFixed(2)} м · ${room.area.toFixed(1)} м²`, point.x, point.y + 14);
         }
       }
 

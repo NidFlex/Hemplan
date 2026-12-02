@@ -1,4 +1,6 @@
 import type { Circuit, Floor, Item } from '../domain/types';
+import { wallFrame } from '../domain/geometry';
+import { autoLinkFloor } from '../domain/network';
 
 type Selection = {
   kind: 'wall' | 'opening' | 'item' | 'node' | 'water' | 'vent' | 'shaft' | 'trunk' | 'room';
@@ -26,6 +28,7 @@ export default function ObjectPopup({
   const item = selected.kind === 'item' ? floor.items.find(candidate => candidate.id === selected.id) : undefined;
   const node = selected.kind === 'node' ? floor.nodes.find(candidate => candidate.id === selected.id) : undefined;
   const opening = selected.kind === 'opening' ? floor.openings.find(candidate => candidate.id === selected.id) : undefined;
+  const openingWall = opening ? floor.walls.find(candidate => candidate.id === opening.wallId) : undefined;
   const wall = selected.kind === 'wall' ? floor.walls.find(candidate => candidate.id === selected.id) : undefined;
   const water = selected.kind === 'water' ? floor.waterNodes.find(candidate => candidate.id === selected.id) : undefined;
   const vent = selected.kind === 'vent' ? floor.ventNodes.find(candidate => candidate.id === selected.id) : undefined;
@@ -36,10 +39,13 @@ export default function ObjectPopup({
     ...current,
     items: current.items.map(candidate => candidate.id === selected.id ? { ...candidate, ...patch } : candidate),
   }));
-  const patchNode = (patch: Record<string, unknown>) => onChange(current => ({
-    ...current,
-    nodes: current.nodes.map(candidate => candidate.id === selected.id ? { ...candidate, ...patch } : candidate),
-  }));
+  const patchNode = (patch: Record<string, unknown>) => onChange(current => {
+    const updated = {
+      ...current,
+      nodes: current.nodes.map(candidate => candidate.id === selected.id ? { ...candidate, ...patch } : candidate),
+    };
+    return 'feedId' in patch ? autoLinkFloor(updated, circuits) : updated;
+  });
   const patchOpening = (patch: Record<string, unknown>) => onChange(current => ({
     ...current,
     openings: current.openings.map(candidate => candidate.id === selected.id ? { ...candidate, ...patch } : candidate),
@@ -48,6 +54,12 @@ export default function ObjectPopup({
     ...current,
     walls: current.walls.map(candidate => candidate.id === selected.id ? { ...candidate, ...patch } : candidate),
   }));
+  const setWallLength = (value: number) => {
+    if (!wall || wall.arcMid) return;
+    const frame = wallFrame(wall);
+    const length = Math.max(0.1, value || 0.1);
+    patchWall({ b: { x: wall.a.x + frame.ux * length, y: wall.a.y + frame.uy * length } });
+  };
   const patchWater = (patch: Record<string, unknown>) => onChange(current => ({
     ...current,
     waterNodes: current.waterNodes.map(candidate => candidate.id === selected.id ? { ...candidate, ...patch } : candidate),
@@ -97,6 +109,14 @@ export default function ObjectPopup({
                 {circuits.map(circuit => <option key={circuit.id} value={circuit.id}>{circuit.tag} · {circuit.name}</option>)}
               </select>
             </label>
+            <label className="wide">Подключение от
+              <select value={node.feedId ?? ''} onChange={event => patchNode({ feedId: event.target.value || null })}>
+                <option value="">Автоматически</option>
+                {floor.nodes
+                  .filter(candidate => candidate.id !== node.id && ['panel', 'jbox'].includes(candidate.kind))
+                  .map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.label || candidate.kind}</option>)}
+              </select>
+            </label>
             {['switch', 'pass'].includes(node.kind) && (
               <label className="wide">Управляет светом (пунктир на плане)
                 <span className="object-popup-checks">
@@ -135,8 +155,8 @@ export default function ObjectPopup({
               <>
                 <label>Сторона
                   <select value={opening.side ?? 1} onChange={event => patchOpening({ side: Number(event.target.value) })}>
-                    <option value={1}>По нормали</option>
-                    <option value={-1}>Против нормали</option>
+                    <option value={1}>Сторона A</option>
+                    <option value={-1}>Сторона B</option>
                   </select>
                 </label>
                 <label>Петли
@@ -145,25 +165,65 @@ export default function ObjectPopup({
                     <option value="b">У конца</option>
                   </select>
                 </label>
+                <label className="wide">Посадка в толщине стены
+                  <select value={opening.mount ?? 'center'} onChange={event => patchOpening({ mount: event.target.value })}>
+                    <option value="center">По центру</option>
+                    <option value="side-a">У стороны A</option>
+                    <option value="side-b">У стороны B</option>
+                  </select>
+                </label>
               </>
             )}
-            <label>Ширина, м<input type="number" step="0.05" min="0.1" value={Number(opening.width.toFixed(2))} onChange={event => patchOpening({ width: Math.max(0.1, Number(event.target.value) || 0.1) })} /></label>
+            <label>Ширина, м<input type="number" step="0.05" min="0.1" max={openingWall ? wallFrame(openingWall).length : undefined} value={Number(opening.width.toFixed(2))} onChange={event => {
+              const length = openingWall ? wallFrame(openingWall).length : opening.width;
+              const width = Math.min(length, Math.max(0.1, Number(event.target.value) || 0.1));
+              patchOpening({ width, offset: Math.max(width / 2, Math.min(length - width / 2, opening.offset)) });
+            }} /></label>
             <label>Высота, м<input type="number" step="0.05" min="0" value={Number(opening.height.toFixed(2))} onChange={event => patchOpening({ height: Math.max(0, Number(event.target.value) || 0) })} /></label>
             <label>Порог, м<input type="number" step="0.05" min="0" value={Number(opening.sill.toFixed(2))} onChange={event => patchOpening({ sill: Math.max(0, Number(event.target.value) || 0) })} /></label>
-            <label>Положение, м<input type="number" step="0.05" min="0" value={Number(opening.offset.toFixed(2))} onChange={event => patchOpening({ offset: Math.max(0, Number(event.target.value) || 0) })} /></label>
+            <label>Положение, м<input type="number" step="0.05" min={opening.width / 2} max={openingWall ? Math.max(opening.width / 2, wallFrame(openingWall).length - opening.width / 2) : undefined} value={Number(opening.offset.toFixed(2))} onChange={event => {
+              const length = openingWall ? wallFrame(openingWall).length : opening.offset;
+              patchOpening({ offset: Math.max(opening.width / 2, Math.min(length - opening.width / 2, Number(event.target.value) || opening.width / 2)) });
+            }} /></label>
+            {openingWall && (
+              <label className="wide">Переместить по стене
+                <input
+                  type="range"
+                  min={opening.width / 2}
+                  max={Math.max(opening.width / 2, wallFrame(openingWall).length - opening.width / 2)}
+                  step="0.01"
+                  value={Math.max(opening.width / 2, Math.min(wallFrame(openingWall).length - opening.width / 2, opening.offset))}
+                  onChange={event => patchOpening({ offset: Number(event.target.value) })}
+                />
+              </label>
+            )}
           </>
         )}
         {wall && (
           <>
+            {!wall.arcMid && <label>Длина, м<input type="number" step="0.01" min="0.1" value={Number(wallFrame(wall).length.toFixed(2))} onChange={event => setWallLength(Number(event.target.value))} /></label>}
             <label>Толщина, м<input type="number" step="0.02" min="0.05" value={Number(wall.thickness.toFixed(2))} onChange={event => patchWall({ thickness: Math.max(0.05, Number(event.target.value) || 0.05) })} /></label>
             <label>Высота, м<input type="number" step="0.05" min="0.1" value={Number(wall.height.toFixed(2))} onChange={event => patchWall({ height: Math.max(0.1, Number(event.target.value) || 0.1) })} /></label>
             <label className="wide">Тип
               <select value={wall.kind} onChange={event => patchWall({ kind: event.target.value })}>
-                <option value="ext">Несущая</option>
-                <option value="int">Перегородка</option>
+                <option value="ext">Наружная стена</option>
+                <option value="int">Внутренняя стена</option>
                 <option value="part">Полуперегородка</option>
               </select>
             </label>
+            <label className="wide">Материал
+              <select value={wall.material ?? 'other'} onChange={event => patchWall({ material: event.target.value })}>
+                <option value="concrete">Железобетон</option>
+                <option value="brick">Кирпич</option>
+                <option value="block">Блок</option>
+                <option value="gypsum">Гипсокартон</option>
+                <option value="wood">Дерево</option>
+                <option value="glass">Стекло</option>
+                <option value="other">Другое</option>
+              </select>
+            </label>
+            <label className="check"><input type="checkbox" checked={wall.loadBearing ?? wall.kind === 'ext'} onChange={event => patchWall({ loadBearing: event.target.checked })} />Несущая</label>
+            <label className="check"><input type="checkbox" checked={wall.demolishable ?? wall.kind !== 'ext'} onChange={event => patchWall({ demolishable: event.target.checked })} />Можно снести</label>
           </>
         )}
         {water && (
@@ -232,7 +292,7 @@ export default function ObjectPopup({
             <button type="button" onClick={() => onSaveLibrary(item)}>В библиотеку</button>
             <button type="button" className="wide" onClick={() => onEditObject(item)}>Конструктор</button>
             {onCutList && (item.module || ['wardrobe', 'cab', 'commode', 'desk'].includes(item.kind)) && (
-              <button type="button" className="wide" title="Детали, кромка, крепёж и карта листов ЛДСП" onClick={() => onCutList(item)}>План распила</button>
+              <button type="button" className="wide" title="Спецификация деталей, усилений и раскрой по материалам" onClick={() => onCutList(item)}>Спецификация и раскрой</button>
             )}
           </>
         )}

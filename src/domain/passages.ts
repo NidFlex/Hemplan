@@ -1,4 +1,4 @@
-import { buildRooms, distToSegment, openingSwing, roomAt } from './geometry';
+import { buildRooms, distanceToWall, openingSwing, roomAt, wallFrameAt } from './geometry';
 import type { Floor, Item } from './types';
 
 // Нормы проходов: СП 54.13330.2022 / СНиП 31-01-2003 (минимум 90 см),
@@ -89,13 +89,10 @@ export function checkPassages(floor: Floor): PassageFinding[] {
         .map(opening => {
           const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
           if (!wall) return null;
-          const dx = wall.b.x - wall.a.x;
-          const dy = wall.b.y - wall.a.y;
-          const length = Math.hypot(dx, dy) || 1;
-          const cx = wall.a.x + dx / length * opening.offset;
-          const cy = wall.a.y + dy / length * opening.offset;
-          if (roomAt(grid, cx, cy) !== room.id && roomAt(grid, cx + (-dy / length) * 0.3, cy + (dx / length) * 0.3) !== room.id
-            && roomAt(grid, cx - (-dy / length) * 0.3, cy - (dx / length) * 0.3) !== room.id) return null;
+          const frame = wallFrameAt(wall, opening.offset);
+          const { x: cx, y: cy } = frame.point;
+          if (roomAt(grid, cx, cy) !== room.id && roomAt(grid, cx + frame.nx * 0.3, cy + frame.ny * 0.3) !== room.id
+            && roomAt(grid, cx - frame.nx * 0.3, cy - frame.ny * 0.3) !== room.id) return null;
           return { x: cx, y: cy };
         })
         .filter((center): center is { x: number; y: number } => center != null);
@@ -103,7 +100,7 @@ export function checkPassages(floor: Floor): PassageFinding[] {
 
       const blocked = (x: number, y: number) => {
         for (const wall of floor.walls) {
-          if (distToSegment({ x, y }, wall.a, wall.b) <= wall.thickness / 2 + clearance - 0.02) return true;
+          if (distanceToWall({ x, y }, wall) <= wall.thickness / 2 + clearance - 0.02) return true;
         }
         for (const item of floor.items) {
           if (item.z0 > 1.0 || item.kind === 'rug') continue;

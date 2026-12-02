@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { normalizeCabinetModule, type CabinetModule } from '../domain/cabinet';
-import { furnitureShapeNames, shapePolygon, type FurnitureShape } from '../domain/shapes';
+import { furnitureShapeNames, shapeOptionsFromPolygon, shapePolygon, type FurnitureShape } from '../domain/shapes';
 import { shade } from '../domain/color';
 import type { CatalogEntry } from '../domain/catalog';
+import { catalogEntries } from '../domain/catalog';
 import type { Item } from '../domain/types';
 import CabinetConstructor from './CabinetConstructor';
 import { itemSymbol } from './ItemGlyph';
 
 type Props = {
   initialItem?: Item;
+  initialModule?: CabinetModule;
   onPlaceEntry: (entry: CatalogEntry) => void;
   onUpdateItem: (item: Item) => void;
   onSaveModule: (module: CabinetModule) => void;
@@ -17,18 +19,12 @@ type Props = {
 };
 
 const kinds: Array<[string, string]> = [
-  ['sofa', 'Диван'],
-  ['bed', 'Кровать'],
-  ['desk', 'Стол / тумба'],
-  ['wardrobe', 'Шкаф'],
+  ...new Map(catalogEntries
+    .filter((entry): entry is Extract<CatalogEntry, { kind: 'item' }> => entry.kind === 'item')
+    .map(entry => [entry.itemKind, entry.label] as [string, string])).entries(),
+  ['cab', 'Тумба под мойку'],
   ['commode', 'Комод'],
-  ['fridge', 'Холодильник'],
-  ['chair', 'Стул'],
-  ['stool', 'Табурет'],
-  ['plant', 'Растение'],
-  ['rug', 'Ковёр'],
-  ['tvset', 'Телевизор'],
-  ['washer', 'Стиральная машина'],
+  ['counter', 'Столешница'],
 ];
 
 function guessShape(item?: Item): FurnitureShape {
@@ -36,14 +32,18 @@ function guessShape(item?: Item): FurnitureShape {
   if (count === 24) return 'round';
   if (count === 8) return 'u';
   if (count === 6) return 'l';
+  if (count === 16) return 'rounded';
+  if (count === 13) return 'bowed';
   return 'rect';
 }
 
 export default function ObjectConstructor({
-  initialItem, onPlaceEntry, onUpdateItem, onSaveModule, onPlaceModule, onClose,
+  initialItem, initialModule, onPlaceEntry, onUpdateItem, onSaveModule, onPlaceModule, onClose,
 }: Props) {
   const editing = initialItem != null && !initialItem.module;
-  const [tab, setTab] = useState<'furniture' | 'module'>(initialItem?.module ? 'module' : 'furniture');
+  const initialShape = guessShape(initialItem);
+  const initialShapeOptions = shapeOptionsFromPolygon(initialShape, initialItem?.w ?? 0, initialItem?.h ?? 0, initialItem?.poly);
+  const [tab, setTab] = useState<'furniture' | 'module'>(initialModule || initialItem?.module ? 'module' : 'furniture');
   const [kind, setKind] = useState(editing ? initialItem.kind : 'sofa');
   const [label, setLabel] = useState(initialItem?.label ?? 'Диван');
   const [width, setWidth] = useState(initialItem?.w ?? 2);
@@ -52,12 +52,17 @@ export default function ObjectConstructor({
   const [elevation, setElevation] = useState(initialItem?.z0 ?? 0);
   const [color, setColor] = useState(initialItem?.color ?? '#b78354');
   const [back, setBack] = useState(initialItem?.back ?? 0.22);
-  const [shape, setShape] = useState<FurnitureShape>(guessShape(initialItem));
+  const [shape, setShape] = useState<FurnitureShape>(initialShape);
+  const [armRatio, setArmRatio] = useState(initialShapeOptions.armRatio ?? (initialShape === 'l' ? 0.45 : 0.22));
+  const [armDepthRatio, setArmDepthRatio] = useState(initialShapeOptions.armDepthRatio ?? 0.45);
+  const [cornerRadiusRatio, setCornerRadiusRatio] = useState(initialShapeOptions.cornerRadiusRatio ?? 0.18);
+  const [bowDepthRatio, setBowDepthRatio] = useState(initialShapeOptions.bowDepthRatio ?? 0.32);
 
-  const poly = shapePolygon(shape, Math.max(0.1, width), Math.max(0.1, depth));
+  const shapeOptions = { armRatio, armDepthRatio, cornerRadiusRatio, bowDepthRatio };
+  const poly = shapePolygon(shape, Math.max(0.1, width), Math.max(0.1, depth), shapeOptions);
   const previewItem: Item = {
     id: 'preview', kind, x: 0, y: 0, w: width, h: depth, rot: 0,
-    z0: elevation, z1: elevation + height, label, watt: 0, color, back,
+    z0: elevation, z1: elevation + height, label, watt: 0, color, back, poly: poly ?? undefined,
   };
 
   function submitFurniture() {
@@ -94,14 +99,14 @@ export default function ObjectConstructor({
   }
 
   return (
-    <section className="cabinet-constructor object-constructor" aria-label="Конструктор объекта">
+    <section className="cabinet-constructor object-constructor" aria-label="Конструктор мебели">
       <header className="cabinet-header">
-        <div><strong>КОНСТРУКТОР ОБЪЕКТА</strong><small>Мебель любой формы и шкафные модули</small></div>
+        <div><strong>КОНСТРУКТОР МЕБЕЛИ</strong><small>Свободные формы, кухни, столы, стеллажи и кровати</small></div>
         <button type="button" aria-label="Закрыть конструктор" onClick={onClose}>×</button>
       </header>
-      <div className="constructor-tabs" role="tablist" aria-label="Тип конструктора">
+      <div className="constructor-tabs" role="tablist" aria-label="Тип мебели">
         <button type="button" role="tab" aria-selected={tab === 'furniture'} className={tab === 'furniture' ? 'active' : ''} onClick={() => setTab('furniture')}>Мебель</button>
-        <button type="button" role="tab" aria-selected={tab === 'module'} className={tab === 'module' ? 'active' : ''} onClick={() => setTab('module')}>Шкаф-модуль</button>
+        <button type="button" role="tab" aria-selected={tab === 'module'} className={tab === 'module' ? 'active' : ''} onClick={() => setTab('module')}>Модули и сборки</button>
       </div>
       <div style={{ display: tab === 'furniture' ? 'block' : 'none' }}>
         <div className="cabinet-preview-wrap">
@@ -130,10 +135,39 @@ export default function ObjectConstructor({
           </label>
           <label className="cabinet-field cabinet-field-wide">
             <span>Форма</span>
-            <select value={shape} onChange={event => setShape(event.target.value as FurnitureShape)}>
+            <select value={shape} onChange={event => {
+              const next = event.target.value as FurnitureShape;
+              setShape(next);
+              if (next === 'l') setArmRatio(0.45);
+              else if (next === 'u') setArmRatio(0.22);
+            }}>
               {Object.entries(furnitureShapeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
+          {(shape === 'l' || shape === 'u') && (
+            <>
+              <label className="cabinet-field">
+                <span>Ширина крыльев (%)</span>
+                <input type="range" min="8" max={shape === 'u' ? 48 : 80} value={Math.round(armRatio * 100)} onChange={event => setArmRatio(Number(event.target.value) / 100)} />
+              </label>
+              <label className="cabinet-field">
+                <span>Глубина крыльев (%)</span>
+                <input type="range" min="12" max="80" value={Math.round(armDepthRatio * 100)} onChange={event => setArmDepthRatio(Number(event.target.value) / 100)} />
+              </label>
+            </>
+          )}
+          {shape === 'rounded' && (
+            <label className="cabinet-field cabinet-field-wide">
+              <span>Радиус скругления (%)</span>
+              <input type="range" min="4" max="48" value={Math.round(cornerRadiusRatio * 100)} onChange={event => setCornerRadiusRatio(Number(event.target.value) / 100)} />
+            </label>
+          )}
+          {shape === 'bowed' && (
+            <label className="cabinet-field cabinet-field-wide">
+              <span>Выступ дуги фасада (%)</span>
+              <input type="range" min="8" max="48" value={Math.round(bowDepthRatio * 100)} onChange={event => setBowDepthRatio(Number(event.target.value) / 100)} />
+            </label>
+          )}
           <label className="cabinet-field cabinet-field-wide"><span>Название</span><input value={label} maxLength={80} onChange={event => setLabel(event.target.value)} /></label>
           <label className="cabinet-field"><span>Ширина (м)</span><input type="number" step="0.05" min="0.1" value={width} onChange={event => setWidth(Number(event.target.value) || 0.1)} /></label>
           <label className="cabinet-field"><span>Глубина (м)</span><input type="number" step="0.05" min="0.1" value={depth} onChange={event => setDepth(Number(event.target.value) || 0.1)} /></label>
@@ -152,7 +186,7 @@ export default function ObjectConstructor({
       <div style={{ display: tab === 'module' ? 'block' : 'none' }}>
         <CabinetConstructor
           embedded
-          initialModule={(initialItem?.module ? normalizeCabinetModule(initialItem.module) : null) ?? undefined}
+          initialModule={initialModule ?? (initialItem?.module ? normalizeCabinetModule(initialItem.module) ?? undefined : undefined)}
           onSave={onSaveModule}
           onPlace={onPlaceModule}
           onClose={onClose}

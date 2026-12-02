@@ -24,9 +24,12 @@ describe('v43 item model decomposition', () => {
     expect(tub[1].w).toBeCloseTo(1.44);
   });
 
-  it('builds sofa backrest, bed pillow above the body, and desk legs under the top', () => {
+  it('builds sofa cushions and arms, bed pillow above the body, and desk legs under the top', () => {
     const sofa = buildItemParts(item('sofa'), '#b78354');
-    expect(sofa[1]).toMatchObject({ w: 0.22, d: 0.6, z1: 0.85 });
+    expect(sofa).toHaveLength(5);
+    expect(sofa[1]).toMatchObject({ w: 1, d: 0.18, z0: 0.408, z1: 0.85 });
+    expect(sofa[4]).toMatchObject({ x: 0.16, y: 0.22, w: 0.68 });
+    expect(sofa[4].d).toBeCloseTo(0.34);
     const bed = buildItemParts(item('bed', { h: 2 }), '#b78354');
     expect(bed[1]).toMatchObject({ y: 1.55, z0: 0.85 });
     expect(bed[1].z1).toBeCloseTo(0.93);

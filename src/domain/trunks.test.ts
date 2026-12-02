@@ -101,6 +101,23 @@ describe('automatic trunk network building', () => {
     expect(result.trunks.filter(trunk => trunk.system === 'water')).toHaveLength(2);
     expect(result.trunks.filter(trunk => trunk.system === 'elec').every(trunk => !trunk.parentId)).toBe(true);
   });
+
+  it('lets automatically routed plumbing pass through walls', () => {
+    const floor = baseFloor([]);
+    floor.walls = [{
+      id: 'divider', a: { x: 2, y: -1 }, b: { x: 2, y: 1 },
+      thickness: 0.12, kind: 'int', height: 2.7,
+    }];
+    floor.waterNodes.push({
+      id: 'water-crossing', type: 'wpoint', x: 4, y: 0, h: 0.5,
+      cold: true, hot: false, flow: 0.1, drainDia: 0,
+    });
+
+    const pipe = buildTrunks(floor).trunks.find(trunk =>
+      trunk.system === 'water' && trunk.members.includes('water-crossing'));
+
+    expect(pipe?.waypoints).toEqual([{ x: 0, y: 0 }, { x: 4, y: 0 }]);
+  });
 });
 
 describe('parallel trunk detection for bundle rendering', () => {

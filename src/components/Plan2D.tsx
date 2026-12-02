@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
-import { buildRooms, openingCenter, openingSwing, polyBounds, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
+import { buildRooms, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
 import { shade } from '../domain/color';
 import { itemSymbol } from './ItemGlyph';
 import ObjectPopup from './ObjectPopup';
@@ -22,9 +22,11 @@ import {
 import type { PrintSystem } from '../domain/print-sheets';
 import type { Circuit, Floor, Item, Node, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
 
-type Tool = 'select' | 'wall' | 'room' | 'contour' | 'poly' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
+type Tool = 'select' | 'wall' | 'arc' | 'room' | 'contour' | 'poly' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 type RouteKind = 'link' | 'water' | 'drain' | 'vent' | 'trunk';
-type RoutePath = { key: string; kind: RouteKind; id: string; system: PrintSystem; color: string; points: RoutePoint[]; tap?: Pt };
+type LegendLayer = 'walls' | 'items' | 'sockets' | 'lighting' | 'power' | 'lowVoltage' | 'water' | 'drain' | 'ventilation' | 'trunks' | 'conflicts' | 'electrical';
+type LegendVisibility = Record<LegendLayer, boolean>;
+type RoutePath = { key: string; kind: RouteKind; id: string; system: PrintSystem; legendLayer: LegendLayer; color: string; points: RoutePoint[]; tap?: Pt };
 export type Selection =
   | { kind: 'wall'; id: string }
   | { kind: 'opening'; id: string }
@@ -75,6 +77,8 @@ type Props = {
   showHeatmap?: boolean;
   showLegend?: boolean;
   onToggleLegend?: () => void;
+  legendVisibility?: LegendVisibility;
+  onToggleLegendLayer?: (layer: LegendLayer) => void;
   flowEnabled?: boolean;
   flowSpeed?: number;
   placementOptions?: Partial<PlacementOptions>;
@@ -103,9 +107,15 @@ function snap(value: number, grid = 0.05) {
   if (grid <= 0) return value;
   return Math.round(value / grid) * grid;
 }
-
 function polygonPoints(points: Pt[]) {
   return points.map(point => `${point.x},${point.y}`).join(' ');
+}
+
+function polygonArea(points: Pt[]) {
+  return Math.abs(points.reduce((area, point, index) => {
+    const next = points[(index + 1) % points.length];
+    return area + point.x * next.y - next.x * point.y;
+  }, 0)) / 2;
 }
 
 function routePathData(points: RoutePoint[], radius: number) {
@@ -167,6 +177,43 @@ function itemColor(kind: string) {
   if (kind === 'rug') return '#78634a';
   if (kind === 'solid') return '#9b6bff';
   return colors.item;
+}
+
+function electricalLegendLayer(kind: string): LegendLayer {
+  if (['light', 'spot', 'led', 'sensor', 'switch', 'pass'].includes(kind)) return 'lighting';
+  if (['outlet380', 'power', 'ac_out'].includes(kind)) return 'power';
+  if (['rj45', 'tv', 'hdmi'].includes(kind)) return 'lowVoltage';
+  if (['outlet', 'outlet_hi', 'usb', 'smart'].includes(kind)) return 'sockets';
+  return 'electrical';
+}
+
+const legendRows: Array<{ layer: LegendLayer; label: string; color: string }> = [
+  { layer: 'sockets', ...systemLegend[0] },
+  { layer: 'lighting', ...systemLegend[1] },
+  { layer: 'power', ...systemLegend[2] },
+  { layer: 'lowVoltage', ...systemLegend[3] },
+  { layer: 'water', ...systemLegend[4] },
+  { layer: 'drain', ...systemLegend[5] },
+  { layer: 'ventilation', ...systemLegend[6] },
+  { layer: 'trunks', ...systemLegend[7] },
+  { layer: 'conflicts', ...systemLegend[8] },
+  { layer: 'electrical', label: 'Щит и коробки', color: colors.shaft },
+  { layer: 'walls', label: 'Стены и проёмы', color: colors.wall },
+  { layer: 'items', label: 'Мебель и техника', color: colors.item },
+];
+
+function wallColor(wall: Wall) {
+  if (!wall.material) return wall.kind === 'ext' ? colors.exterior : colors.wall;
+  const materials: Record<string, string> = {
+    concrete: '#bac6d8',
+    brick: '#a26d61',
+    block: '#9eacbd',
+    gypsum: '#73849b',
+    wood: '#a8753d',
+    glass: '#4cabbc',
+    other: '#73849b',
+  };
+  return materials[wall.material] ?? colors.wall;
 }
 
 const cabinetCounterColors: Record<string, string> = {
@@ -295,6 +342,11 @@ export default function Plan2D({
   showHeatmap = false,
   showLegend = true,
   onToggleLegend,
+  legendVisibility = {
+    walls: true, items: true, sockets: true, lighting: true, power: true, lowVoltage: true,
+    water: true, drain: true, ventilation: true, trunks: true, conflicts: true, electrical: true,
+  },
+  onToggleLegendLayer,
   flowEnabled = true,
   flowSpeed = 1,
   placementOptions = {},
@@ -306,8 +358,10 @@ export default function Plan2D({
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
   const [drawingPreview, setDrawingPreview] = useState<{ start: Pt; end: Pt } | null>(null);
+  const [drawingPointer, setDrawingPointer] = useState<Pt | null>(null);
   const [roomPreview, setRoomPreview] = useState<Pt[] | null>(null);
   const [contourPreview, setContourPreview] = useState<Pt[] | null>(null);
+  const [arcPreview, setArcPreview] = useState<Pt[] | null>(null);
   const [polyPreview, setPolyPreview] = useState<Pt[] | null>(null);
   const [interacting, setInteracting] = useState(false);
   const [annotationsOn, setAnnotationsOn] = useState(true);
@@ -377,6 +431,10 @@ export default function Plan2D({
     () => createOrthogonalRouter({ walls: floor.walls, openings: floor.openings }),
     [floor.walls, floor.openings],
   );
+  const pipeRouter = useMemo(
+    () => createOrthogonalRouter({ walls: floor.walls, openings: floor.openings }, { allowWallCrossing: true }),
+    [floor.walls, floor.openings],
+  );
 
   const routePaths = useMemo(() => {
     const result: RoutePath[] = [];
@@ -399,6 +457,7 @@ export default function Plan2D({
         kind: 'link',
         id: link.id,
         system: 'elec',
+        legendLayer: electricalLegendLayer(to.kind),
         color: linkColor(circuit?.kind, link.role),
         points: toTap
           ? [{ ...toTap.point, z: to.h }, { x: to.x, y: to.y, z: to.h }]
@@ -414,6 +473,7 @@ export default function Plan2D({
           kind: 'water',
           id: node.id,
           system: 'water',
+          legendLayer: 'water',
           color: colors.water,
           points: trunkTap
             ? [{ ...trunkTap.point, z: node.h }, { x: node.x, y: node.y, z: node.h }]
@@ -421,7 +481,7 @@ export default function Plan2D({
               node.waypoints,
               { ...floor.collector, z: floor.collector.h },
               { x: node.x, y: node.y, z: node.h },
-              router,
+              pipeRouter,
             ),
           ...(trunkTap ? { tap: trunkTap.point } : {}),
         });
@@ -432,12 +492,13 @@ export default function Plan2D({
           kind: 'drain',
           id: node.id,
           system: 'water',
+          legendLayer: 'drain',
           color: '#8793a4',
           points: routeWithEndpoints(
             node.drainWaypoints,
             { x: node.x, y: node.y, z: node.h },
             { ...floor.riser, z: 0.05 },
-            router,
+            pipeRouter,
           ),
         });
       }
@@ -451,6 +512,7 @@ export default function Plan2D({
         kind: 'vent',
         id: node.id,
         system: 'vent',
+        legendLayer: 'ventilation',
         color: colors.vent,
         points: trunkTap
           ? [{ x: node.x, y: node.y, z: node.h }, { ...trunkTap.point, z: routeHeight }]
@@ -458,7 +520,7 @@ export default function Plan2D({
             node.waypoints,
             { x: node.x, y: node.y, z: node.h },
             { x: shaft.x, y: shaft.y, z: routeHeight },
-            router,
+            pipeRouter,
           ),
         ...(trunkTap ? { tap: trunkTap.point } : {}),
       });
@@ -470,12 +532,13 @@ export default function Plan2D({
         kind: 'trunk',
         id: trunk.id,
         system: trunk.system === 'vent' ? 'vent' : trunk.system === 'water' || trunk.system === 'drain' ? 'water' : 'elec',
+        legendLayer: 'trunks',
         color: trunk.system === 'water' ? colors.water : trunk.system === 'vent' ? colors.vent : colors.route,
         points: trunk.waypoints.map(point => ({ ...point, z: 0 })),
       });
     }
     return result;
-  }, [floor, routeHeight, router, tool, circuits]);
+  }, [floor, routeHeight, router, pipeRouter, tool, circuits]);
 
   // Группировка trunks в пучки
   const trunkGroups = useMemo(() => {
@@ -554,7 +617,44 @@ export default function Plan2D({
     h: geometry.h / camera.zoom,
   };
 
+  function getSnapTolerance() {
+    const rect = svgRef.current?.getBoundingClientRect();
+    return rect ? Math.max(0.025, Math.min(view.w / rect.width, view.h / rect.height) * 12) : 0.1;
+  }
+
+  function snapDrawingPoint(point: Pt, draftPoints: Pt[] = []): Pt {
+    const tolerance = getSnapTolerance();
+    const candidates = [
+      ...draftPoints,
+      ...floor.walls.flatMap(wall => [wall.a, wall.b]),
+    ];
+    const wallSnap = snapPointToWallNetwork(point, floor.walls, tolerance);
+    if (wallSnap) candidates.push(wallSnap);
+    let best: Pt | null = null;
+    let bestDistance = tolerance;
+    for (const candidate of candidates) {
+      const distance = Math.hypot(candidate.x - point.x, candidate.y - point.y);
+      if (distance <= bestDistance) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+    if (best) return { x: best.x, y: best.y };
+    const step = gridStep > 0 ? gridStep : 0.1;
+    return { x: snap(point.x, step), y: snap(point.y, step) };
+  }
+
+  const wallRenderings = useMemo(() => floor.walls
+    .map(wall => ({ wall, ...wallRenderGeometry(wall, floor.walls) }))
+    .sort((first, second) => {
+      const rank = { part: 0, int: 1, ext: 2 };
+      return rank[first.wall.kind] - rank[second.wall.kind]
+        || Number(first.wall.loadBearing ?? false) - Number(second.wall.loadBearing ?? false)
+        || first.wall.thickness - second.wall.thickness;
+    }), [floor.walls]);
+
   const selectedWall = selected?.kind === 'wall' ? floor.walls.find(wall => wall.id === selected.id) : null;
+  const selectedOpening = selected?.kind === 'opening' ? floor.openings.find(opening => opening.id === selected.id) : null;
   const selectedItem = selected?.kind === 'item' ? floor.items.find(item => item.id === selected.id) : null;
   const selectedNode = selected?.kind === 'node' ? floor.nodes.find(node => node.id === selected.id) : null;
   const selectedWaterNode = selected?.kind === 'water' ? floor.waterNodes.find(node => node.id === selected.id) : null;
@@ -681,36 +781,89 @@ export default function Plan2D({
     }
 
     if (tool === 'wall') {
-      const start = { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
+      const start = snapDrawingPoint(point);
       gestureRef.current = { kind: 'draw-wall', start, end: start, free: event.shiftKey };
       setDrawingPreview({ start, end: start });
+      setDrawingPointer(start);
       onSelect(null);
       return;
     }
 
     if (tool === 'room') {
-      const snapped = { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
-      if (!roomPreview) {
-        setRoomPreview([snapped]);
-      } else {
-        setRoomPreview([...roomPreview, snapped]);
+      const snapped = snapDrawingPoint(point, roomPreview ?? []);
+      if (roomPreview && roomPreview.length >= 3 &&
+          Math.hypot(snapped.x - roomPreview[0].x, snapped.y - roomPreview[0].y) <= getSnapTolerance()) {
+        finishRoom();
+        return;
       }
+      setRoomPreview(current => {
+        if (current?.length && Math.hypot(snapped.x - current[current.length - 1].x, snapped.y - current[current.length - 1].y) < 0.02) return current;
+        return current ? [...current, snapped] : [snapped];
+      });
+      return;
+    }
+
+    if (tool === 'arc') {
+      const snapped = snapDrawingPoint(point, arcPreview ?? []);
+      const points = arcPreview ? [...arcPreview, snapped] : [snapped];
+      if (points.length < 3) {
+        setArcPreview(points);
+        return;
+      }
+      const [a, arcMid, b] = points;
+      const curveArea = (arcMid.x - a.x) * (b.y - a.y) - (arcMid.y - a.y) * (b.x - a.x);
+      if (Math.abs(curveArea) < 0.01) {
+        setArcPreview(null);
+        setDrawingPointer(null);
+        onNotify?.('Для дуги выберите точку изгиба, не лежащую на прямой между концами');
+        return;
+      }
+      if (Math.hypot(b.x - a.x, b.y - a.y) >= 0.1) {
+        const wall: Wall = {
+          id: `wall-${crypto.randomUUID()}`,
+          a,
+          b,
+          arcMid,
+          thickness: 0.12,
+          kind: 'part',
+          height: 2.7,
+          material: 'gypsum',
+          loadBearing: false,
+          demolishable: true,
+        };
+        onChange(current => ({ ...current, walls: [...current.walls, wall] }));
+        onSelect({ kind: 'wall', id: wall.id });
+      }
+      setArcPreview(null);
+      setDrawingPointer(null);
       return;
     }
 
     if (tool === 'contour') {
-      const snapped = { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
-      if (!contourPreview) {
-        setContourPreview([snapped]);
-      } else {
-        setContourPreview([...contourPreview, snapped]);
+      const snapped = snapDrawingPoint(point, contourPreview ?? []);
+      if (contourPreview && contourPreview.length >= 3 &&
+          Math.hypot(snapped.x - contourPreview[0].x, snapped.y - contourPreview[0].y) <= getSnapTolerance()) {
+        finishContour(true);
+        return;
       }
+      setContourPreview(current => {
+        if (current?.length && Math.hypot(snapped.x - current[current.length - 1].x, snapped.y - current[current.length - 1].y) < 0.02) return current;
+        return current ? [...current, snapped] : [snapped];
+      });
       return;
     }
 
     if (tool === 'poly') {
-      const snapped = { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
-      setPolyPreview(current => current ? [...current, snapped] : [snapped]);
+      const snapped = snapDrawingPoint(point, polyPreview ?? []);
+      if (polyPreview && polyPreview.length >= 3 &&
+          Math.hypot(snapped.x - polyPreview[0].x, snapped.y - polyPreview[0].y) <= getSnapTolerance()) {
+        finishPoly();
+        return;
+      }
+      setPolyPreview(current => {
+        if (current?.length && Math.hypot(snapped.x - current[current.length - 1].x, snapped.y - current[current.length - 1].y) < 0.02) return current;
+        return current ? [...current, snapped] : [snapped];
+      });
       return;
     }
 
@@ -840,8 +993,16 @@ export default function Plan2D({
     }
     const gesture = gestureRef.current;
     if (!gesture) {
+      const svg = svgRef.current;
+      if (svg && ['room', 'contour', 'arc', 'poly'].includes(tool)) {
+        const point = getWorldPoint(svg, event.clientX, event.clientY);
+        const draft = tool === 'room' ? roomPreview ?? []
+          : tool === 'contour' ? contourPreview ?? []
+            : tool === 'arc' ? arcPreview ?? []
+              : polyPreview ?? [];
+        setDrawingPointer(snapDrawingPoint(point, draft));
+      }
       if (tool === 'place' && placement) {
-        const svg = svgRef.current;
         if (svg) setPlacePointer(getWorldPoint(svg, event.clientX, event.clientY));
       }
       return;
@@ -862,13 +1023,16 @@ export default function Plan2D({
     if (gesture.kind === 'draw-wall') {
       const dx = point.x - gesture.start.x;
       const dy = point.y - gesture.start.y;
-      const end = gesture.free
-        ? { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) }
+      const free = gesture.free || event.shiftKey;
+      const candidate = free
+        ? point
         : Math.abs(dx) >= Math.abs(dy)
-          ? { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: gesture.start.y }
-          : { x: gesture.start.x, y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
-      gestureRef.current = { ...gesture, end };
+          ? { x: point.x, y: gesture.start.y }
+          : { x: gesture.start.x, y: point.y };
+      const end = snapDrawingPoint(candidate);
+      gestureRef.current = { ...gesture, end, free };
       setDrawingPreview({ start: gesture.start, end });
+      setDrawingPointer(end);
       return;
     }
     if (gesture.kind === 'measure') {
@@ -1046,9 +1210,14 @@ export default function Plan2D({
     const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
     const dx = point.x - gesture.start.x;
     const dy = point.y - gesture.start.y;
-    const end = Math.abs(dx) >= Math.abs(dy)
-      ? { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: gesture.start.y }
-      : { x: gesture.start.x, y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
+    const free = gesture.free || event.shiftKey;
+    const candidate = free
+      ? point
+      : Math.abs(dx) >= Math.abs(dy)
+        ? { x: point.x, y: gesture.start.y }
+        : { x: gesture.start.x, y: point.y };
+    const end = snapDrawingPoint(candidate);
+    setDrawingPointer(null);
     if (Math.hypot(end.x - gesture.start.x, end.y - gesture.start.y) < 0.1) return;
     const wall: Wall = {
       id: `wall-${crypto.randomUUID()}`,
@@ -1057,6 +1226,9 @@ export default function Plan2D({
       thickness: 0.12,
       kind: 'part',
       height: 2.7,
+      material: 'gypsum',
+      loadBearing: false,
+      demolishable: true,
     };
     onChange(current => ({ ...current, walls: [...current.walls, wall] }));
     onSelect({ kind: 'wall', id: wall.id });
@@ -1147,13 +1319,20 @@ export default function Plan2D({
 
   function finishRoom() {
     if (!roomPreview || roomPreview.length < 3) {
-      setRoomPreview(null);
+      onNotify?.('Для комнаты укажите не менее трёх точек');
+      return;
+    }
+    const points = roomPreview.filter((point, index) => index === 0 ||
+      Math.hypot(point.x - roomPreview[index - 1].x, point.y - roomPreview[index - 1].y) >= 0.02);
+    if (points.length > 2 && Math.hypot(points[0].x - points[points.length - 1].x, points[0].y - points[points.length - 1].y) < 0.02) points.pop();
+    if (points.length < 3 || polygonArea(points) < 0.01) {
+      onNotify?.('Контур комнаты слишком мал или вырожден');
       return;
     }
     const walls: Wall[] = [];
-    for (let i = 0; i < roomPreview.length; i++) {
-      const start = roomPreview[i];
-      const end = roomPreview[(i + 1) % roomPreview.length];
+    for (let i = 0; i < points.length; i++) {
+      const start = points[i];
+      const end = points[(i + 1) % points.length];
       walls.push({
         id: `wall-${crypto.randomUUID()}`,
         a: start,
@@ -1161,35 +1340,56 @@ export default function Plan2D({
         thickness: 0.12,
         kind: 'part',
         height: 2.7,
+        material: 'gypsum',
+        loadBearing: false,
+        demolishable: true,
       });
     }
     onChange(current => ({ ...current, walls: [...current.walls, ...walls] }));
+    onSelect({ kind: 'wall', id: walls[walls.length - 1].id });
     setRoomPreview(null);
+    setDrawingPointer(null);
   }
 
-  function finishContour() {
+  function finishContour(close = false) {
     if (!contourPreview || contourPreview.length < 2) {
-      setContourPreview(null);
+      onNotify?.('Для цепи стен укажите не менее двух точек');
+      return;
+    }
+    const points = contourPreview.filter((point, index) => index === 0 ||
+      Math.hypot(point.x - contourPreview[index - 1].x, point.y - contourPreview[index - 1].y) >= 0.02);
+    const closed = close || (points.length > 2 &&
+      Math.hypot(points[0].x - points[points.length - 1].x, points[0].y - points[points.length - 1].y) < 0.02);
+    if (closed && points.length > 2 &&
+        Math.hypot(points[0].x - points[points.length - 1].x, points[0].y - points[points.length - 1].y) < 0.02) points.pop();
+    if (points.length < 2) {
+      onNotify?.('Для цепи стен укажите не менее двух точек');
       return;
     }
     const walls: Wall[] = [];
-    for (let i = 0; i < contourPreview.length - 1; i++) {
+    const segmentCount = points.length - 1 + (closed && points.length > 2 ? 1 : 0);
+    for (let i = 0; i < segmentCount; i++) {
       walls.push({
         id: `wall-${crypto.randomUUID()}`,
-        a: contourPreview[i],
-        b: contourPreview[i + 1],
+        a: points[i],
+        b: points[(i + 1) % points.length],
         thickness: 0.12,
         kind: 'part',
         height: 2.7,
+        material: 'gypsum',
+        loadBearing: false,
+        demolishable: true,
       });
     }
     onChange(current => ({ ...current, walls: [...current.walls, ...walls] }));
+    onSelect({ kind: 'wall', id: walls[walls.length - 1].id });
     setContourPreview(null);
+    setDrawingPointer(null);
   }
 
   function finishPoly() {
     if (!polyPreview || polyPreview.length < 3) {
-      setPolyPreview(null);
+      onNotify?.('Для контура укажите не менее трёх точек');
       return;
     }
     const bounds = polyBounds(polyPreview);
@@ -1239,7 +1439,13 @@ export default function Plan2D({
 
   let menuCenter: { x: number; y: number; title: string } | null = null;
   if (selected && tool === 'select' && !interacting) {
-    if (selectedItem) menuCenter = { x: selectedItem.x + selectedItem.w / 2, y: selectedItem.y + selectedItem.h / 2, title: selectedItem.label };
+    if (selectedOpening) {
+      const wall = floor.walls.find(candidate => candidate.id === selectedOpening.wallId);
+      if (wall) menuCenter = { ...openingCenter(wall, selectedOpening), title: selectedOpening.label || selectedOpening.type };
+    } else if (selectedWall) {
+      const middle = wallPointAt(selectedWall, wallFrame(selectedWall).length / 2);
+      menuCenter = { ...middle, title: selectedWall.kind };
+    } else if (selectedItem) menuCenter = { x: selectedItem.x + selectedItem.w / 2, y: selectedItem.y + selectedItem.h / 2, title: selectedItem.label };
     else if (selectedNode) menuCenter = { x: selectedNode.x, y: selectedNode.y, title: selectedNode.label };
     else if (selectedWaterNode) menuCenter = { x: selectedWaterNode.x, y: selectedWaterNode.y, title: selectedWaterNode.note || 'Точка воды' };
     else if (selectedVentNode) menuCenter = { x: selectedVentNode.x, y: selectedVentNode.y, title: selectedVentNode.note || 'Узел вентиляции' };
@@ -1285,12 +1491,29 @@ export default function Plan2D({
           setDrawingPreview(null);
           setRoomPreview(null);
           setContourPreview(null);
+          setArcPreview(null);
           setPolyPreview(null);
           setMeasurePreview(null);
+          setDrawingPointer(null);
         }}
         onBlur={() => { spaceRef.current = false; }}
         onPointerLeave={() => setPlacePointer(null)}
         onDoubleClick={event => {
+          if (tool === 'room') {
+            finishRoom();
+            event.preventDefault();
+            return;
+          }
+          if (tool === 'contour') {
+            finishContour();
+            event.preventDefault();
+            return;
+          }
+          if (tool === 'poly') {
+            finishPoly();
+            event.preventDefault();
+            return;
+          }
           if (tool !== 'select') return;
           const target = event.target as Element;
           if (target.closest('[data-resize-corner]')) return;
@@ -1307,16 +1530,15 @@ export default function Plan2D({
           if (wallGroup) {
             const wall = floor.walls.find(candidate => candidate.id === wallGroup.dataset.id);
             if (!wall) return;
-            const dx = wall.b.x - wall.a.x;
-            const dy = wall.b.y - wall.a.y;
-            const length = Math.hypot(dx, dy) || 1;
-            const t = (point.x - wall.a.x) * dx / length + (point.y - wall.a.y) * dy / length;
+            const length = wallFrame(wall).length;
+            const t = projectPointToWall(point, wall).offset;
+            const width = Math.min(0.8, length);
             const opening = {
               id: `door-${crypto.randomUUID()}`,
               wallId: wall.id,
               type: 'door' as const,
-              offset: Math.max(0.45, Math.min(length - 0.45, t)),
-              width: 0.8,
+              offset: Math.max(width / 2, Math.min(length - width / 2, t)),
+              width,
               height: 2.05,
               sill: 0,
               side: 1,
@@ -1336,23 +1558,40 @@ export default function Plan2D({
         onContextMenu={event => event.preventDefault()}
         onKeyDown={event => {
           if (event.code === 'Space') { spaceRef.current = true; event.preventDefault(); }
+          if (tool === 'arc' && event.key === 'Escape') {
+            setArcPreview(null);
+            setDrawingPointer(null);
+            event.preventDefault();
+            return;
+          }
           if (tool === 'place' && (event.key === 'Escape' || event.key === 'Esc')) {
             onCancelPlacement();
             return;
           }
           if (tool === 'room' && (event.key === 'Enter' || event.key === 'Escape')) {
-            finishRoom();
+            if (event.key === 'Enter') finishRoom();
+            else {
+              setRoomPreview(null);
+              setDrawingPointer(null);
+            }
             event.preventDefault();
             return;
           }
           if (tool === 'contour' && (event.key === 'Enter' || event.key === 'Escape')) {
-            finishContour();
+            if (event.key === 'Enter') finishContour();
+            else {
+              setContourPreview(null);
+              setDrawingPointer(null);
+            }
             event.preventDefault();
             return;
           }
           if (tool === 'poly' && (event.key === 'Enter' || event.key === 'Escape')) {
             if (event.key === 'Enter') finishPoly();
-            else setPolyPreview(null);
+            else {
+              setPolyPreview(null);
+              setDrawingPointer(null);
+            }
             event.preventDefault();
             return;
           }
@@ -1398,15 +1637,16 @@ export default function Plan2D({
             <stop offset="1" stopColor="#ff3d8a" stopOpacity="0" />
           </radialGradient>
         </defs>
-        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="#0b121e" />
-        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-small)" />
-        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-large)" />
+        <rect data-kind="plan-grid" x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="#0b121e" />
+        <rect data-kind="plan-grid" x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-small)" />
+        <rect data-kind="plan-grid" x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-large)" />
 
         {rooms.map(room => (
           <g key={room.id} data-kind="room" data-id={room.id}>
             <rect x={room.bbox.x} y={room.bbox.y} width={room.bbox.w} height={room.bbox.h} fill={colors.room} />
             <text x={room.centroid.x} y={room.centroid.y - 0.04} className="plan-room-name" textAnchor="middle">{room.name}</text>
-            <text x={room.centroid.x} y={room.centroid.y + 0.15} className="plan-room-area" textAnchor="middle">{room.area.toFixed(1)} м²</text>
+            <text x={room.centroid.x} y={room.centroid.y + 0.12} className="plan-room-area" textAnchor="middle">{room.bbox.w.toFixed(2)} × {room.bbox.h.toFixed(2)} м</text>
+            <text x={room.centroid.x} y={room.centroid.y + 0.24} className="plan-room-area" textAnchor="middle">{room.area.toFixed(1)} м²</text>
           </g>
         ))}
 
@@ -1430,25 +1670,77 @@ export default function Plan2D({
           });
         })()}
 
-        {floor.walls.map(wall => {
+        {(legendVisibility.walls ? wallRenderings : []).map(({ wall, polygon }) => (
+          <g key={`wall-fill-${wall.id}`} data-kind="wall" data-id={wall.id}>
+            <polygon
+              points={polygonPoints(polygon)}
+              fill={wallColor(wall)}
+              stroke="none"
+            />
+          </g>
+        ))}
+        {(legendVisibility.walls ? wallRenderings : []).map(({ wall, outlinePath }) => {
           const isSelected = selected?.kind === 'wall' && selected.id === wall.id;
-          const frame = wallFrame(wall);
-          const mid = { x: (wall.a.x + wall.b.x) / 2 + frame.nx * (wall.thickness / 2 + 0.12), y: (wall.a.y + wall.b.y) / 2 + frame.ny * (wall.thickness / 2 + 0.12) };
           return (
-            <g key={wall.id} data-kind="wall" data-id={wall.id}>
-              <polygon points={polygonPoints(wallPolygon(wall))} fill={wall.kind === 'ext' ? colors.exterior : colors.wall} className={isSelected ? 'selected-wall' : ''} />
-              <text x={mid.x} y={mid.y} className="plan-dimension" textAnchor="middle">{frame.length.toFixed(2)}</text>
+            <g key={`wall-outline-${wall.id}`} data-kind="wall" data-id={wall.id}>
+              <path
+                d={outlinePath}
+                fill="none"
+                stroke={wall.loadBearing ? '#e5c27e' : wall.demolishable ? '#7b91ad' : 'none'}
+                strokeWidth="0.018"
+                strokeDasharray={wall.demolishable ? '.1 .06' : undefined}
+                className={isSelected ? 'selected-wall' : ''}
+              />
             </g>
           );
         })}
+        {drawingPreview && (() => {
+          const dx = drawingPreview.end.x - drawingPreview.start.x;
+          const dy = drawingPreview.end.y - drawingPreview.start.y;
+          const length = Math.hypot(dx, dy);
+          const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+          return (
+            <g pointerEvents="none">
+              <line x1={drawingPreview.start.x} y1={drawingPreview.start.y} x2={drawingPreview.end.x} y2={drawingPreview.end.y} stroke={colors.itemSelected} strokeWidth="0.12" strokeOpacity=".52" />
+              <line x1={drawingPreview.start.x} y1={drawingPreview.start.y} x2={drawingPreview.end.x} y2={drawingPreview.end.y} stroke={colors.itemSelected} strokeWidth="0.018" strokeDasharray=".1 .06" />
+              <circle cx={drawingPreview.start.x} cy={drawingPreview.start.y} r="0.045" fill={colors.itemSelected} />
+              <circle cx={drawingPreview.end.x} cy={drawingPreview.end.y} r="0.045" fill={colors.itemSelected} />
+              <text className="plan-dimension" x={(drawingPreview.start.x + drawingPreview.end.x) / 2} y={(drawingPreview.start.y + drawingPreview.end.y) / 2 - 0.12} textAnchor="middle">
+                {length.toFixed(2)} м · {angle.toFixed(0)}°
+              </text>
+            </g>
+          );
+        })()}
 
-        {floor.openings.map(opening => {
+        {tool === 'arc' && arcPreview?.length ? (() => {
+          const points = drawingPointer ? [...arcPreview, drawingPointer] : arcPreview;
+          const chord = points.length === 3 ? Math.hypot(points[2].x - points[0].x, points[2].y - points[0].y) : 0;
+          const bend = points.length === 3
+            ? (points[1].x - points[0].x) * (points[2].y - points[0].y) - (points[1].y - points[0].y) * (points[2].x - points[0].x)
+            : 0;
+          const validArc = points.length === 3 && chord >= 0.1 && Math.abs(bend) >= 0.01;
+          return (
+            <g pointerEvents="none">
+              {validArc
+                ? <path d={wallPathData({ id: 'preview-arc', a: points[0], arcMid: points[1], b: points[2], thickness: 0.12, kind: 'part', height: 2.7 })} fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".1 .06" />
+                : <polyline points={polygonPoints(points)} fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".1 .06" />}
+              {arcPreview.map((point, index) => (
+                <g key={index}>
+                  <circle cx={point.x} cy={point.y} r="0.055" fill={colors.itemSelected} />
+                  <text className="plan-dimension" x={point.x + 0.09} y={point.y - 0.08}>{index === 0 ? 'Начало' : 'Изгиб'}</text>
+                </g>
+              ))}
+              {drawingPointer && <circle cx={drawingPointer.x} cy={drawingPointer.y} r="0.045" fill={colors.itemSelected} />}
+            </g>
+          );
+        })() : null}
+
+        {(legendVisibility.walls ? floor.openings : []).map(opening => {
           const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
           if (!wall) return null;
-          const frame = wallFrame(wall);
+          const frame = wallFrameAt(wall, opening.offset);
           const center = openingCenter(wall, opening);
-          const start = { x: center.x - frame.ux * opening.width / 2, y: center.y - frame.uy * opening.width / 2 };
-          const end = { x: center.x + frame.ux * opening.width / 2, y: center.y + frame.uy * opening.width / 2 };
+          const [start, end] = openingEndpoints(wall, opening);
           const isSelected = selected?.kind === 'opening' && selected.id === opening.id;
           const swing = openingSwing(wall, opening);
           return (
@@ -1503,7 +1795,7 @@ export default function Plan2D({
         })}
 
         {/* Рендеринг трасс: магистрали — пучки как в v43, параллельные разводятся */}
-        {routePaths.map((route, index) => {
+        {routePaths.filter(route => legendVisibility[route.legendLayer]).map((route, index) => {
           if (route.points.length < 2) return null;
           const offset = route.kind === 'trunk' ? trunkOffsets.get(route.key) : undefined;
           const displayPoints = offset
@@ -1612,7 +1904,7 @@ export default function Plan2D({
           );
         })}
 
-        {floor.items.map((item: Item) => {
+        {(legendVisibility.items ? floor.items : []).map((item: Item) => {
           const isSelected = selected?.kind === 'item' && selected.id === item.id;
           const cabinet = item.kind === 'module' ? normalizeCabinetModule(item.module) : null;
           const fill = cabinet
@@ -1622,17 +1914,15 @@ export default function Plan2D({
           const cabinetPoints = chamfer > 0
             ? `0,0 ${item.w},0 ${item.w},${item.h * (1 - chamfer)} ${item.w * (1 - chamfer)},${item.h} 0,${item.h}`
             : '';
-          const solidPoly = item.poly && item.poly.length >= 3 ? item.poly : null;
           return (
             <g key={item.id} transform={`translate(${item.x} ${item.y})`} data-kind="item" data-id={item.id}>
+              <title>{item.label}</title>
               <g transform={`rotate(${item.rot} ${item.w / 2} ${item.h / 2})`}>
-                {solidPoly
-                  ? <polygon points={polygonPoints(solidPoly)} fill={fill} fillOpacity=".94" stroke={isSelected ? colors.itemSelected : shade(fill, 0.6)} strokeWidth={isSelected ? '0.035' : '0.02'} />
-                  : cabinet && chamfer > 0
+                {cabinet && chamfer > 0
                     ? <polygon points={cabinetPoints} fill={fill} fillOpacity=".82" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />
                     : itemSymbol(item, fill, isSelected ? colors.itemSelected : shade(fill, 0.62))}
-                {item.w > 0.7 && item.h > 0.35 && <text x={item.w / 2} y={item.h / 2} className="plan-item-label" textAnchor="middle" dominantBaseline="middle">{item.label}</text>}
-                {clashIds.has(item.id) && (
+                {isSelected && item.w > 0.7 && item.h > 0.35 && <text x={item.w / 2} y={item.h / 2} transform={`rotate(${-item.rot} ${item.w / 2} ${item.h / 2})`} className="plan-item-label" textAnchor="middle" dominantBaseline="middle">{item.label}</text>}
+                {legendVisibility.conflicts && clashIds.has(item.id) && (
                   <rect x="-0.02" y="-0.02" width={item.w + 0.04} height={item.h + 0.04} fill="#ff3d8a" fillOpacity=".16" stroke="#ff3d8a" strokeWidth="0.03" pointerEvents="none" />
                 )}
                 {isSelected && tool === 'select' && !item.locked && ([0, 1, 2, 3] as const).map(corner => (
@@ -1653,7 +1943,7 @@ export default function Plan2D({
           );
         })}
 
-        {floor.nodes.filter(node => node.controls?.length).map(switchNode => (
+        {(legendVisibility.lighting ? floor.nodes.filter(node => node.controls?.length) : []).map(switchNode => (
           <g key={`ctrl-${switchNode.id}`} data-system="lighting" pointerEvents="none">
             {(switchNode.controls ?? []).map(lightId => {
               const light = floor.nodes.find(candidate => candidate.id === lightId);
@@ -1673,7 +1963,7 @@ export default function Plan2D({
             })}
           </g>
         ))}
-        {floor.nodes.map(node => {
+        {floor.nodes.filter(node => legendVisibility[electricalLegendLayer(node.kind)]).map(node => {
           const isSelected = selected?.kind === 'node' && selected.id === node.id;
           const color = markerColor(node);
           const feed = node.feedId ? floor.nodes.find(candidate => candidate.id === node.feedId) : undefined;
@@ -1682,8 +1972,7 @@ export default function Plan2D({
               key={node.id}
               data-kind="node"
               data-id={node.id}
-              data-system={['light', 'spot', 'led', 'sensor', 'switch', 'pass'].includes(node.kind) ? 'lighting'
-                : ['outlet', 'outlet_hi', 'outlet380', 'usb', 'smart', 'rj45', 'tv', 'hdmi'].includes(node.kind) ? 'sockets' : 'elec'}
+              data-system={electricalLegendLayer(node.kind)}
             >
               {nodeSymbol(node, color)}
               {node.count > 1 && (
@@ -1698,7 +1987,7 @@ export default function Plan2D({
             </g>
           );
         })}
-        {floor.nodes
+        {(legendVisibility.conflicts ? floor.nodes : [])
           .filter(node => node.kind !== 'panel' && (!node.feedId || !floor.nodes.some(candidate => candidate.id === node.feedId)))
           .map(node => (
             <g key={`orphan-${node.id}`} pointerEvents="none">
@@ -1707,17 +1996,17 @@ export default function Plan2D({
             </g>
           ))}
 
-        {floor.waterNodes.map((node: WaterNode) => {
+        {floor.waterNodes.filter((node: WaterNode) => legendVisibility[node.type === 'drain' ? 'drain' : 'water']).map((node: WaterNode) => {
           const isSelected = selected?.kind === 'water' && selected.id === node.id;
           return (
-            <g key={node.id} data-kind="water" data-id={node.id} data-system="water">
+            <g key={node.id} data-kind="water" data-id={node.id} data-system={node.type === 'drain' ? 'drain' : 'water'}>
               {waterSymbol(node)}
               {isSelected && <circle cx={node.x} cy={node.y} r="0.18" fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />}
               <circle cx={node.x} cy={node.y} r="0.14" fill="transparent" />
             </g>
           );
         })}
-        {floor.ventNodes.map((node: VentNode) => {
+        {(legendVisibility.ventilation ? floor.ventNodes : []).map((node: VentNode) => {
           const isSelected = selected?.kind === 'vent' && selected.id === node.id;
           return (
             <g key={node.id} data-kind="vent" data-id={node.id} data-system="vent">
@@ -1727,7 +2016,7 @@ export default function Plan2D({
             </g>
           );
         })}
-        {floor.shafts.map((shaft: Shaft) => {
+        {(legendVisibility.ventilation ? floor.shafts : []).map((shaft: Shaft) => {
           const isSelected = selected?.kind === 'shaft' && selected.id === shaft.id;
           return (
             <g key={shaft.id} data-kind="shaft" data-id={shaft.id} data-system="vent">
@@ -1739,13 +2028,13 @@ export default function Plan2D({
           );
         })}
 
-        {annotationsOn && floor.items.filter(item => item.w * item.h > 0.25 && !item.hostId).map(item => {
+        {annotationsOn && legendVisibility.items && floor.items.filter(item => item.w * item.h > 0.25 && !item.hostId).map(item => {
           const cx = item.x + item.w / 2;
           const cy = item.y + item.h / 2;
           const lx = cx + 0.45;
           const ly = cy - 0.45;
           return (
-            <g key={`ann-${item.id}`} pointerEvents="none">
+            <g key={`ann-${item.id}`} data-kind="item-annotation" pointerEvents="none">
               <path d={`M ${cx} ${cy} L ${lx} ${ly} h 0.25`} fill="none" stroke="#8290a5" strokeWidth="0.012" />
               <circle cx={cx} cy={cy} r="0.02" fill="#8290a5" />
               <text x={lx + 0.28} y={ly + 0.03} fontSize="0.085" fill="#9aa8bb">{item.label}</text>
@@ -1753,7 +2042,7 @@ export default function Plan2D({
             </g>
           );
         })}
-        {gapDimsOn && (() => {
+        {gapDimsOn && legendVisibility.items && (() => {
           const solid = floor.items.filter(item => item.kind !== 'rug' && item.z1 > 0.05);
           const marks: Array<{ x1: number; y1: number; x2: number; y2: number; label: string }> = [];
           for (let i = 0; i < solid.length; i++) {
@@ -1804,29 +2093,42 @@ export default function Plan2D({
           <circle cx={placementGhost.x} cy={placementGhost.y} r="0.09" fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />
         )}
 
-        {drawingPreview && (
-          <line x1={drawingPreview.start.x} y1={drawingPreview.start.y} x2={drawingPreview.end.x} y2={drawingPreview.end.y} stroke={colors.itemSelected} strokeWidth="0.06" strokeDasharray=".12 .08" />
-        )}
-
         {roomPreview && roomPreview.length > 0 && (
-          <g>
+          <g pointerEvents="none">
             <polyline
-              points={roomPreview.map(p => `${p.x},${p.y}`).join(' ')}
+              points={polygonPoints(drawingPointer ? [...roomPreview, drawingPointer] : roomPreview)}
               fill="none"
               stroke={colors.itemSelected}
               strokeWidth="0.04"
               strokeDasharray=".08 .06"
             />
+            {drawingPointer && roomPreview.length >= 2 && <line x1={drawingPointer.x} y1={drawingPointer.y} x2={roomPreview[0].x} y2={roomPreview[0].y} stroke={colors.itemSelected} strokeWidth="0.018" strokeDasharray=".06 .06" opacity=".55" />}
             {roomPreview.map((point, index) => (
               <circle key={index} cx={point.x} cy={point.y} r="0.06" fill={colors.itemSelected} />
             ))}
+            {(() => {
+              const points = drawingPointer ? [...roomPreview, drawingPointer] : roomPreview;
+              if (points.length < 3) return null;
+              const minX = Math.min(...points.map(point => point.x));
+              const maxX = Math.max(...points.map(point => point.x));
+              const minY = Math.min(...points.map(point => point.y));
+              const maxY = Math.max(...points.map(point => point.y));
+              const centerX = (minX + maxX) / 2;
+              const centerY = (minY + maxY) / 2;
+              return (
+                <>
+                  <text className="plan-room-name" x={centerX} y={centerY}>{(maxX - minX).toFixed(2)} × {(maxY - minY).toFixed(2)} м</text>
+                  <text className="plan-room-area" x={centerX} y={centerY + 0.15} textAnchor="middle">≈ {polygonArea(points).toFixed(2)} м²</text>
+                </>
+              );
+            })()}
           </g>
         )}
 
         {contourPreview && contourPreview.length > 0 && (
-          <g>
+          <g pointerEvents="none">
             <polyline
-              points={contourPreview.map(p => `${p.x},${p.y}`).join(' ')}
+              points={polygonPoints(drawingPointer ? [...contourPreview, drawingPointer] : contourPreview)}
               fill="none"
               stroke="#ffca64"
               strokeWidth="0.04"
@@ -1835,6 +2137,11 @@ export default function Plan2D({
             {contourPreview.map((point, index) => (
               <circle key={index} cx={point.x} cy={point.y} r="0.06" fill="#ffca64" />
             ))}
+            {contourPreview.length > 0 && drawingPointer && (() => {
+              const start = contourPreview[contourPreview.length - 1];
+              const length = Math.hypot(drawingPointer.x - start.x, drawingPointer.y - start.y);
+              return <text className="plan-dimension" x={(start.x + drawingPointer.x) / 2} y={(start.y + drawingPointer.y) / 2 - 0.1} textAnchor="middle">{length.toFixed(2)} м</text>;
+            })()}
           </g>
         )}
 
@@ -1851,6 +2158,7 @@ export default function Plan2D({
             {polyPreview.map((point, index) => (
               <circle key={index} cx={point.x} cy={point.y} r="0.06" fill="#9b6bff" />
             ))}
+            {drawingPointer && polyPreview.length > 0 && <line x1={polyPreview[polyPreview.length - 1].x} y1={polyPreview[polyPreview.length - 1].y} x2={drawingPointer.x} y2={drawingPointer.y} stroke="#9b6bff" strokeWidth="0.025" strokeDasharray=".08 .06" />}
           </g>
         )}
 
@@ -1897,7 +2205,7 @@ export default function Plan2D({
             <strong>План пуст — с чего начать?</strong>
             <ol>
               <li><b>Мастер проекта</b>: шаблон, габариты, названия помещений и инженерия по шагам.</li>
-              <li>Или начертите контур сами: <b>Стена</b> (Shift — произвольный угол) или <b>Комната</b> — прямоугольник кликами, Enter завершает.</li>
+              <li>Или начертите контур сами: <b>Стена</b> показывает длину и угол во время перетаскивания; <b>Комната</b> строится по вершинам с привязкой и живыми размерами, замыкается кликом по первой точке.</li>
               <li>Затем <b>Каталог</b>: мебель и инженерные точки с призраком размещения; проводку соберёт «Авторазводка».</li>
             </ol>
             <div className="plan-empty-actions">
@@ -1926,9 +2234,23 @@ export default function Plan2D({
           </button>
           {showLegend && (
             <ul>
-              {systemLegend.map(entry => (
-                <li key={entry.label}><i style={{ background: entry.color }} />{entry.label}</li>
-              ))}
+              {legendRows.map(row => {
+                const visible = legendVisibility[row.layer];
+                return (
+                  <li key={row.layer}>
+                    <button
+                      type="button"
+                      className={`plan-legend-toggle${visible ? '' : ' is-hidden'}`}
+                      aria-pressed={visible}
+                      title={`${visible ? 'Скрыть' : 'Показать'}: ${row.label}`}
+                      onClick={() => onToggleLegendLayer?.(row.layer)}
+                    >
+                      <i style={{ background: visible ? row.color : '#737b88' }} />
+                      {row.label}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -1938,13 +2260,15 @@ export default function Plan2D({
         <span>{tool === 'place' && placement
           ? `Размещение: ${placement.label} · Q/E — поворот · Shift — серия · Esc — отмена`
           : tool === 'wall'
-            ? 'Зажмите и протяните стену · Shift — произвольный угол'
+            ? 'Тяните стену · длина и угол видны на плане · Shift — произвольный угол · привязка к стенам'
             : tool === 'room'
-              ? `Кликайте точки контура комнаты · Enter — завершить · Esc — отмена${roomPreview ? ` · ${roomPreview.length} точек` : ''}`
+                ? `Указывайте углы комнаты · размеры и площадь обновляются на плане · клик по первой точке завершает${roomPreview ? ` · ${roomPreview.length} точек` : ''}`
+              : tool === 'arc'
+                  ? `Дуга: начало → точка изгиба → конец · курсор показывает предварительную форму${arcPreview ? ` · ${arcPreview.length}/3` : ''}`
               : tool === 'contour'
-                ? `Кликайте точки контура · Enter — завершить · Esc — отмена${contourPreview ? ` · ${contourPreview.length} точек` : ''}`
+                  ? `Указывайте вершины цепи · клик по первой точке замыкает · завершить можно кнопкой${contourPreview ? ` · ${contourPreview.length} точек` : ''}`
                 : tool === 'poly'
-                  ? `Кликайте точки своего контура · Enter — замкнуть призму · Esc — отмена${polyPreview ? ` · ${polyPreview.length} точек` : ''}`
+                    ? `Указывайте вершины контура · клик по первой точке завершает${polyPreview ? ` · ${polyPreview.length} точек` : ''}`
                 : tool === 'measure'
                   ? 'Кликните начальную точку, затем конечную для измерения расстояния'
                   : tool === 'delete'
@@ -1954,6 +2278,27 @@ export default function Plan2D({
                       : tool === 'route'
                         ? 'Тяните участок или колено · клик рядом с трассой добавляет колено'
                         : 'Пробел + перетаскивание — панорама · колесо — масштаб'}</span>
+        {tool === 'room' && roomPreview && (
+          <>
+            <button type="button" className="plan-drawing-finish" disabled={roomPreview.length < 3} onClick={finishRoom}>Завершить комнату</button>
+            <button type="button" className="plan-drawing-cancel" onClick={() => { setRoomPreview(null); setDrawingPointer(null); }}>Отменить точки</button>
+          </>
+        )}
+        {tool === 'contour' && contourPreview && (
+          <>
+            <button type="button" className="plan-drawing-finish" disabled={contourPreview.length < 2} onClick={() => finishContour()}>Завершить цепь</button>
+            <button type="button" className="plan-drawing-cancel" onClick={() => { setContourPreview(null); setDrawingPointer(null); }}>Отменить точки</button>
+          </>
+        )}
+        {tool === 'arc' && arcPreview && (
+          <button type="button" className="plan-drawing-cancel" onClick={() => { setArcPreview(null); setDrawingPointer(null); }}>Отменить дугу</button>
+        )}
+        {tool === 'poly' && polyPreview && (
+          <>
+            <button type="button" className="plan-drawing-finish" disabled={polyPreview.length < 3} onClick={finishPoly}>Завершить контур</button>
+            <button type="button" className="plan-drawing-cancel" onClick={() => { setPolyPreview(null); setDrawingPointer(null); }}>Отменить точки</button>
+          </>
+        )}
         {placementMessage && <span role="status">{placementMessage}</span>}
         {selected && <button type="button" onClick={deleteSelected}>Удалить выбранное</button>}
         {selectedItem && (
@@ -1966,7 +2311,7 @@ export default function Plan2D({
         {selectedWaterNode && <span>{selectedWaterNode.note || selectedWaterNode.type} · h={selectedWaterNode.h.toFixed(2)} м</span>}
         {selectedVentNode && <span>{selectedVentNode.note || selectedVentNode.type} · h={selectedVentNode.h.toFixed(2)} м</span>}
         {selectedShaft && <span>{selectedShaft.label} · Ø{selectedShaft.area.toFixed(3)} м²</span>}
-        {selectedWall && <span>{wallFrame(selectedWall).length.toFixed(2)} м · {selectedWall.kind}</span>}
+        {selectedWall && <span>{wallFrame(selectedWall).length.toFixed(2)} м · {selectedWall.material ?? selectedWall.kind} · {selectedWall.thickness.toFixed(2)} м</span>}
         {selectedTrunk && (
           <div className="selected-trunk-tools">
             <label>

@@ -8,7 +8,7 @@ import InteractiveTutorial from './components/InteractiveTutorial';
 import CommandPalette, { type Command } from './components/CommandPalette';
 import CutListDialog from './components/CutListDialog';
 import { moduleFromItem } from './domain/cutlist';
-import { cabinetCatalogEntry } from './domain/cabinet';
+import { cabinetCatalogEntry, type CabinetModule } from './domain/cabinet';
 import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
 import CatalogPanel from './components/CatalogPanel';
@@ -98,6 +98,7 @@ function ToolIcon({ name }: { name: string }) {
     trash: 'M2 3 H10 M4 3 V10 H8 V3 M5 1 H7',
     ruler: 'M1 8 L8 1 M3 6 L4 7 M5 4 L6 5 M7 2 L8 3',
     wall: 'M1 4.5 H11 V7.5 H1 Z',
+    arc: 'M1 10 A5 5 0 0 1 11 10',
     room: 'M1.5 1.5 H10.5 V10.5 H1.5 Z',
     poly: 'M2 10 V4 L6 1 L10 4 V10 Z',
     chain: 'M1 9 H4 V4 H8 V9 H11',
@@ -206,9 +207,11 @@ export default function App() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
   const [constructorItem, setConstructorItem] = useState<Item | undefined>(undefined);
+  const [constructorModule, setConstructorModule] = useState<CabinetModule | undefined>(undefined);
 
-  function openConstructor(item?: Item) {
+  function openConstructor(item?: Item, module?: CabinetModule) {
     setConstructorItem(item);
+    setConstructorModule(module);
     setConstructorOpen(true);
   }
   const [helpOpen, setHelpOpen] = useState(() => {
@@ -232,6 +235,7 @@ export default function App() {
   const commands: Command[] = [
     { id: 'tool-select', label: 'Инструмент: Выбор', hint: 'V', run: () => setTool('select') },
     { id: 'tool-wall', label: 'Инструмент: Стена', hint: 'W', run: () => setTool('wall') },
+    { id: 'tool-arc', label: 'Инструмент: Дуга стены', run: () => setTool('arc') },
     { id: 'tool-room', label: 'Инструмент: Комната', hint: 'R', run: () => setTool('room') },
     { id: 'tool-poly', label: 'Инструмент: Свой контур', hint: 'C', run: () => setTool('poly') },
     { id: 'tool-contour', label: 'Инструмент: Цепь стен', run: () => setTool('contour') },
@@ -248,7 +252,7 @@ export default function App() {
     { id: 'auto-vent', label: 'Автокомплект ОВ', hint: 'Авто', run: runAutoVentilation },
     { id: 'auto-clear', label: 'Очистить трассы', hint: 'Авто', run: runClearRoutes },
     { id: 'wizard', label: 'Мастер нового проекта', run: () => setWizardOpen(true) },
-    { id: 'constructor', label: 'Конструктор объекта', keywords: 'мебель шкаф', run: () => openConstructor() },
+    { id: 'constructor', label: 'Конструктор мебели', keywords: 'мебель форма диван шкаф кровать', run: () => openConstructor() },
     { id: 'help', label: 'Обучение и горячие клавиши', run: () => setHelpOpen(true) },
     { id: 'tour', label: 'Тур по интерфейсу', run: () => setTourOpen(true) },
     { id: 'legend', label: 'Легенда систем: показать/скрыть', run: () => updateSetting('plan.legend', !(project?.settings['plan.legend'] ?? true)) },
@@ -626,10 +630,11 @@ export default function App() {
                           <button className={tool === 'measure' ? 'active' : ''} type="button" aria-pressed={tool === 'measure'} title="M · два клика — расстояние" onClick={() => setTool('measure')}><ToolIcon name="ruler" />Рулетка</button>
                         </div>
                         <div className="tool-cluster" role="group" aria-label="Рисование">
-                          <button className={tool === 'wall' ? 'active' : ''} type="button" aria-pressed={tool === 'wall'} data-tut="wall" title="W · зажмите и протяните стену, Shift — любой угол" onClick={() => setTool('wall')}><ToolIcon name="wall" />Стена</button>
-                          <button className={tool === 'room' ? 'active' : ''} type="button" aria-pressed={tool === 'room'} title="R · клики по углам комнаты, Enter завершает" onClick={() => setTool('room')}><ToolIcon name="room" />Комната</button>
-                          <button className={tool === 'poly' ? 'active' : ''} type="button" aria-pressed={tool === 'poly'} title="C · свой контур-призма, Enter замыкает" onClick={() => setTool('poly')}><ToolIcon name="poly" />Свой контур</button>
-                          <button className={tool === 'contour' ? 'active' : ''} type="button" aria-pressed={tool === 'contour'} title="Цепочка стен кликами, Enter завершает" onClick={() => setTool('contour')}><ToolIcon name="chain" />Цепь стен</button>
+                          <button className={tool === 'wall' ? 'active' : ''} type="button" aria-pressed={tool === 'wall'} data-tut="wall" title="W · тяните стену; длина и угол видны во время черчения · Shift — произвольный угол · привязка к стенам" onClick={() => setTool('wall')}><ToolIcon name="wall" />Стена</button>
+                          <button className={tool === 'arc' ? 'active' : ''} type="button" aria-pressed={tool === 'arc'} title="Укажите начало, точку изгиба и конец; форма дуги видна до завершения" onClick={() => setTool('arc')}><ToolIcon name="arc" />Дуга</button>
+                          <button className={tool === 'room' ? 'active' : ''} type="button" aria-pressed={tool === 'room'} title="R · кликайте углы; размеры и площадь обновляются на плане · клик по первой точке или Enter — завершить · Esc — отменить" onClick={() => setTool('room')}><ToolIcon name="room" />Комната</button>
+                          <button className={tool === 'poly' ? 'active' : ''} type="button" aria-pressed={tool === 'poly'} title="C · кликайте вершины контура; клик по первой точке или Enter — завершить · Esc — отменить" onClick={() => setTool('poly')}><ToolIcon name="poly" />Свой контур</button>
+                          <button className={tool === 'contour' ? 'active' : ''} type="button" aria-pressed={tool === 'contour'} title="Кликайте вершины; клик по первой точке замыкает цепь · Enter — завершить · Esc — отменить" onClick={() => setTool('contour')}><ToolIcon name="chain" />Цепь стен</button>
                         </div>
                         <div className="tool-cluster" role="group" aria-label="Инженерные трассы">
                           <button className={tool === 'route' ? 'active' : ''} type="button" aria-pressed={tool === 'route'} title="Тяните участок или колено трассы, клик рядом добавляет колено" onClick={() => setTool('route')}><ToolIcon name="route" />Трассы</button>
@@ -681,11 +686,11 @@ export default function App() {
                           : tool === 'route'
                             ? 'Правка трасс и магистралей ЭМ · ВК · ОВ'
                             : tool === 'room'
-                              ? 'Кликайте точки контура комнаты · Enter — завершить'
+                                ? 'Размеры и площадь комнаты обновляются при перемещении курсора'
                               : tool === 'poly'
-                                ? 'Кликайте точки своего контура · Enter — замкнуть призму · Esc — отмена'
+                                  ? 'Кликайте вершины своего контура · Enter — завершить · Esc — отмена'
                                 : tool === 'contour'
-                                  ? 'Кликайте точки цепи стен · Enter — завершить'
+                                    ? 'Кликайте вершины цепи · Enter — завершить · Esc — отмена'
                                 : tool === 'measure'
                                   ? 'Кликните начальную и конечную точку для измерения'
                                   : tool === 'delete'
@@ -702,8 +707,8 @@ export default function App() {
                       activeEntryId={placementEntry?.id ?? null}
                       library={project.library}
                       onChoose={beginCatalogPlacement}
+                      onOpenConstructor={module => openConstructor(undefined, module)}
                       onRemoveLibraryEntry={removeLibraryEntry}
-                      onSaveCabinet={saveCabinetToLibrary}
                     />
                   )}
                   {planView === '2d' ? (
@@ -732,6 +737,24 @@ export default function App() {
                         showHeatmap={showHeatmap}
                         showLegend={Boolean(project.settings['plan.legend'] ?? true)}
                         onToggleLegend={() => updateSetting('plan.legend', !(project.settings['plan.legend'] ?? true))}
+                        legendVisibility={{
+                          walls: Boolean(project.settings['plan.legend.layer.walls'] ?? true),
+                          items: Boolean(project.settings['plan.legend.layer.items'] ?? true),
+                          sockets: Boolean(project.settings['plan.legend.layer.sockets'] ?? true),
+                          lighting: Boolean(project.settings['plan.legend.layer.lighting'] ?? true),
+                          power: Boolean(project.settings['plan.legend.layer.power'] ?? true),
+                          lowVoltage: Boolean(project.settings['plan.legend.layer.lowVoltage'] ?? true),
+                          water: Boolean(project.settings['plan.legend.layer.water'] ?? true),
+                          drain: Boolean(project.settings['plan.legend.layer.drain'] ?? true),
+                          ventilation: Boolean(project.settings['plan.legend.layer.ventilation'] ?? true),
+                          trunks: Boolean(project.settings['plan.legend.layer.trunks'] ?? true),
+                          conflicts: Boolean(project.settings['plan.legend.layer.conflicts'] ?? true),
+                          electrical: Boolean(project.settings['plan.legend.layer.electrical'] ?? true),
+                        }}
+                        onToggleLegendLayer={layer => updateSetting(
+                          `plan.legend.layer.${layer}`,
+                          !(project.settings[`plan.legend.layer.${layer}`] ?? true),
+                        )}
                         flowEnabled={Boolean(project.settings['scene3d.flow'] ?? true)}
                         flowSpeed={Number(project.settings['scene3d.flowSpeed'] ?? 1)}
                         placementOptions={placementOptions}
@@ -1216,6 +1239,7 @@ export default function App() {
           <div className="catalog-modal" onClick={event => event.stopPropagation()}>
             <ObjectConstructor
               initialItem={constructorItem}
+              initialModule={constructorModule}
               onPlaceEntry={entry => {
                 beginCatalogPlacement(entry);
                 setConstructorOpen(false);

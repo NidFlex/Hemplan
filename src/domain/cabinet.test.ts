@@ -24,6 +24,9 @@ describe('v43 cabinet modules', () => {
     expect(cabinetTotalHeight(base)).toBeCloseTo(0.96);
     expect(createCabinetModule('slide').s).toHaveLength(3);
     expect(createCabinetModule('unknown').pre).toBe('base');
+    expect(createCabinetModule('kitchen').s.some(section => section.t === 'appliance')).toBe(true);
+    expect(createCabinetModule('table').s).toHaveLength(0);
+    expect(createCabinetModule('bed').s).toHaveLength(0);
   });
 
   it('returns the v43 chamfered footprint only for skewed modules and clamps the chamfer', () => {
@@ -62,6 +65,45 @@ describe('v43 cabinet modules', () => {
     expect(drawers.filter(part => part.kind === 'drawer')).toHaveLength(3);
     expect(drawers.filter(part => part.kind === 'drawer-box')).toHaveLength(3);
     expect(normalizeCabinetModule({ W: -1 })).toBeNull();
+  });
+
+  it('builds table, kitchen and configurable bed geometry from the shared module model', () => {
+    const table = buildCabinetParts(createCabinetModule('table'));
+    expect(table.some(part => part.kind === 'tabletop')).toBe(true);
+    expect(table.filter(part => part.kind === 'table-leg')).toHaveLength(4);
+    expect(table.filter(part => part.kind === 'table-apron')).toHaveLength(4);
+
+    const kitchen = buildCabinetParts(createCabinetModule('kitchen'));
+    expect(kitchen.some(part => part.kind === 'built-in-appliance')).toBe(true);
+    expect(kitchen.some(part => part.kind === 'sink-basin')).toBe(true);
+    expect(kitchen.some(part => part.kind === 'countertop')).toBe(true);
+
+    const bed = createCabinetModule('bed');
+    const configuredBed = {
+      ...bed,
+      bedStorage: 'drawers' as const,
+      headboardStyle: 'segmented' as const,
+      headboardSegments: 4,
+    };
+    expect(cabinetTotalHeight(configuredBed)).toBeCloseTo(configuredBed.H + configuredBed.headboardHeight!);
+    expect(buildCabinetParts(configuredBed).filter(part => part.kind === 'headboard-segment')).toHaveLength(4);
+    expect(buildCabinetParts(configuredBed).some(part => part.kind === 'bed-drawer-front')).toBe(true);
+  });
+
+  it('normalizes and validates saved custom panels and extended section types', () => {
+    const base = createCabinetModule('base');
+    const saved = {
+      ...base,
+      s: [{ ...base.s[0], t: 'appliance', appliance: 'oven' }],
+      customParts: [{
+        id: 'shelf', name: 'Полка', xMm: 0, yMm: 0, zMm: 700,
+        widthMm: 800, heightMm: 300, thicknessMm: 18, orientation: 'horizontal',
+        qty: 2, material: 'mdf18', grain: 'width', edges: ['bottom'], location: 'В нише',
+      }],
+    };
+    expect(normalizeCabinetModule(saved)?.customParts).toHaveLength(1);
+    expect(normalizeCabinetModule({ ...saved, customParts: [{ ...saved.customParts[0], widthMm: -10 }] })).toBeNull();
+    expect(normalizeCabinetModule({ ...saved, s: [] })).toBeNull();
   });
 
   it('round-trips the v43 library height and places the module at its correct elevation', () => {

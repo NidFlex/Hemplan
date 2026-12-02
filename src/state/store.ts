@@ -39,7 +39,7 @@ export type WorkspaceSection =
   | 'ventilation'
   | 'audit';
 
-export type Tool = 'select' | 'wall' | 'room' | 'contour' | 'poly' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
+export type Tool = 'select' | 'wall' | 'arc' | 'room' | 'contour' | 'poly' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 export type PlanView = '2d' | '3d';
 
 const PROJECT_STORAGE_KEY = 'electroplan:projects:v1';

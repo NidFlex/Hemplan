@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { polyBounds } from './geometry';
-import { shapePolygon } from './shapes';
+import { shapeOptionsFromPolygon, shapePolygon } from './shapes';
 
 describe('furniture shape presets', () => {
   it('returns null for rectangles and keeps every preset inside its footprint', () => {
     expect(shapePolygon('rect', 1.4, 0.7)).toBeNull();
-    for (const shape of ['u', 'l', 'round'] as const) {
+    for (const shape of ['u', 'l', 'round', 'rounded', 'bowed'] as const) {
       const polygon = shapePolygon(shape, 1.4, 0.7);
       expect(polygon).not.toBeNull();
       const bounds = polyBounds(polygon!);
@@ -26,5 +26,31 @@ describe('furniture shape presets', () => {
     expect(round).toHaveLength(24);
     expect(round[0].x).toBeCloseTo(1.2);
     expect(round[6].y).toBeCloseTo(1.2);
+  });
+
+  it('creates circular beds, curved-front cabinets, and configurable corner forms', () => {
+    const circle = shapePolygon('round', 1.2, 1.2)!;
+    expect(circle).toHaveLength(24);
+    const bowed = shapePolygon('bowed', 1.2, 0.7, { bowDepthRatio: 0.4 })!;
+    expect(bowed).toHaveLength(13);
+    expect(Math.max(...bowed.map(point => point.x))).toBeCloseTo(1.2);
+    expect(bowed.some(point => point.x > 1.1 && point.y > 0.2 && point.y < 0.5)).toBe(true);
+
+    const shapes = [
+      ['l', 2.4, 1.6, { armRatio: 0.36, armDepthRatio: 0.62 }],
+      ['u', 2.4, 1.6, { armRatio: 0.3, armDepthRatio: 0.55 }],
+      ['rounded', 1.2, 0.6, { cornerRadiusRatio: 0.3 }],
+      ['bowed', 1.2, 0.6, { bowDepthRatio: 0.4 }],
+    ] as const;
+    for (const [shape, width, depth, options] of shapes) {
+      const polygon = shapePolygon(shape, width, depth, options)!;
+      const restored = shapeOptionsFromPolygon(shape, width, depth, polygon);
+      const restoredPolygon = shapePolygon(shape, width, depth, restored)!;
+      expect(restoredPolygon).toHaveLength(polygon.length);
+      restoredPolygon.forEach((point, index) => {
+        expect(point.x).toBeCloseTo(polygon[index].x, 12);
+        expect(point.y).toBeCloseTo(polygon[index].y, 12);
+      });
+    }
   });
 });

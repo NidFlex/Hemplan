@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { calculateElectrical } from './electrical';
 import { createProjectFromTemplate } from './project-templates';
-import { createPrintSheetData } from './print-sheets';
+import { createPrintSheetData, printablePlanSystems } from './print-sheets';
 import { calculateVentilation } from './ventilation';
 import { calculateWater } from './water';
 
 describe('printable engineering sheets', () => {
+  it('includes drainage nodes on water plans and strips unrelated systems', () => {
+    expect(printablePlanSystems('water')).toEqual(['water', 'drain']);
+    expect(printablePlanSystems('lighting')).toEqual(['lighting']);
+    expect(printablePlanSystems('elec')).toEqual(['elec', 'electrical', 'lighting', 'sockets']);
+  });
+
   it('builds a system-specific report with floor heights, trunk levels and calculation rows', () => {
     const project = createProjectFromTemplate('blank');
     const floor = project.floors[0];
@@ -67,6 +73,7 @@ describe('printable engineering sheets', () => {
     const sockets = createPrintSheetData(project.name, floor, 'sockets', calculations);
     expect(sockets.title).toContain('Розетки');
     expect(sockets.tables.some(table => table.title.includes('Рамки'))).toBe(true);
+    expect(sockets.tables.filter(table => table.title.includes('Рамки'))).toHaveLength(1);
     expect(sockets.notes.some(note => note.includes('h=300'))).toBe(true);
     expect(sockets.heights.map(row => row.name)).toEqual(['Розетки']);
   });

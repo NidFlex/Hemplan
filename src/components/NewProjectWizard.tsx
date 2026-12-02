@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { buildRooms } from '../domain/geometry';
+import { buildRooms, openingCenter, wallPolygon } from '../domain/geometry';
 import { projectTemplates } from '../domain/project-templates';
 import {
   buildWizardProject,
@@ -29,8 +29,9 @@ export default function NewProjectWizard({ onCreate, onClose }: Props) {
   );
   const rooms = useMemo(() => buildRooms(floor).rooms, [floor]);
   const bounds = useMemo(() => {
-    const xs = floor.walls.flatMap(wall => [wall.a.x, wall.b.x]);
-    const ys = floor.walls.flatMap(wall => [wall.a.y, wall.b.y]);
+    const points = floor.walls.flatMap(wall => wallPolygon(wall));
+    const xs = points.map(point => point.x);
+    const ys = points.map(point => point.y);
     return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
   }, [floor]);
   const totalArea = rooms.reduce((sum, room) => sum + room.area, 0);
@@ -145,17 +146,13 @@ export default function NewProjectWizard({ onCreate, onClose }: Props) {
               </g>
             ))}
             {floor.walls.map(wall => (
-              <line key={wall.id} x1={wall.a.x} y1={wall.a.y} x2={wall.b.x} y2={wall.b.y} stroke="#8fa0bd" strokeWidth={wall.thickness} />
+              <polygon key={wall.id} points={wallPolygon(wall).map(point => `${point.x},${point.y}`).join(' ')} fill="#8fa0bd" />
             ))}
             {floor.openings.map(opening => {
               const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
               if (!wall) return null;
-              const dx = wall.b.x - wall.a.x;
-              const dy = wall.b.y - wall.a.y;
-              const length = Math.hypot(dx, dy) || 1;
-              const cx = wall.a.x + dx / length * opening.offset;
-              const cy = wall.a.y + dy / length * opening.offset;
-              return <circle key={opening.id} cx={cx} cy={cy} r="0.12" fill="#57e6bf" />;
+              const center = openingCenter(wall, opening);
+              return <circle key={opening.id} cx={center.x} cy={center.y} r="0.12" fill="#57e6bf" />;
             })}
           </svg>
         </div>

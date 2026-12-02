@@ -22,10 +22,12 @@ export function printSheetLegend(system: 'elec' | 'water' | 'vent' | 'lighting' 
   const trunk = byLabel('Магистрали');
   const conflict = byLabel('Конфликт / нет питания');
   const rows: LegendEntry[] = [
-    { color: '#8fa0bd', label: 'Стены, проёмы, мебель' },
+    { color: '#8fa0bd', label: system === 'elec' ? 'Стены и проёмы' : 'Стены, проёмы, мебель' },
   ];
   if (system === 'elec') {
     rows.push(
+      { color: '#ffac57', label: 'Электрощит' },
+      { color: '#a777ff', label: 'Распределительные коробки' },
       byLabel('Розетки 220 В'),
       byLabel('Освещение'),
       byLabel('Силовые 380 В'),

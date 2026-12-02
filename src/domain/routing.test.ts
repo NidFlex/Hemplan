@@ -31,9 +31,37 @@ describe('orthogonal cable routing', () => {
     const end = { x: 3, y: 2.1 };
     const doorRoute = routeOrthogonal(floor([divider], [opening('door')]), start, end);
     const windowRoute = routeOrthogonal(floor([divider], [opening('window')]), start, end);
+    const pipeWindowRoute = routeOrthogonal(floor([divider], [opening('window')]), start, end, { allowWallCrossing: true });
 
     expect(routeLength(doorRoute)).toBeLessThan(routeLength(windowRoute));
     expect(doorRoute.length).toBeLessThan(windowRoute.length);
+    expect(routeLength(pipeWindowRoute)).toBeGreaterThan(routeLength(doorRoute));
+  });
+
+  it('routes around an arc wall using its curved obstacle geometry', () => {
+    const arcWall: Wall = {
+      id: 'arc-divider',
+      a: { x: 2, y: 0 },
+      arcMid: { x: 3, y: 2 },
+      b: { x: 2, y: 4 },
+      thickness: 0.12,
+      kind: 'int',
+      height: 2.7,
+    };
+    const points = routeOrthogonal(floor([arcWall]), { x: 1, y: 2 }, { x: 4, y: 2 });
+
+    expect(points.length).toBeGreaterThan(2);
+    expect(routeLength(points)).toBeGreaterThan(3);
+  });
+
+  it('lets plumbing routes pass through walls while electrical routes keep avoiding them', () => {
+    const start = { x: 1, y: 2 };
+    const end = { x: 3, y: 2 };
+    const cable = routeOrthogonal(floor([divider]), start, end);
+    const pipe = routeOrthogonal(floor([divider]), start, end, { allowWallCrossing: true });
+
+    expect(cable.length).toBeGreaterThan(2);
+    expect(routeLength(pipe)).toBeLessThan(routeLength(cable));
   });
 
   it('reuses one router for multiple routes and rejects invalid settings', () => {

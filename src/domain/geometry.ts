@@ -2,25 +2,333 @@ import type { Floor, Opening, Pt, Room, Wall } from './types';
 
 const EPSILON = 1e-9;
 
-export function wallFrame(wall: Wall) {
-  const dx = wall.b.x - wall.a.x;
-  const dy = wall.b.y - wall.a.y;
-  const length = Math.hypot(dx, dy);
-  if (length <= EPSILON) {
-    throw new RangeError(`Wall "${wall.id}" has zero length`);
+type WallArc = { center: Pt; radius: number; startAngle: number; sweep: number; length: number };
+
+function normalizeAngle(angle: number) {
+  const fullTurn = Math.PI * 2;
+  return ((angle % fullTurn) + fullTurn) % fullTurn;
+}
+
+function wallArc(wall: Wall): WallArc | null {
+  if (!wall.arcMid) return null;
+  const { a, b, arcMid: mid } = wall;
+  const determinant = 2 * (
+    a.x * (b.y - mid.y) +
+    b.x * (mid.y - a.y) +
+    mid.x * (a.y - b.y)
+  );
+  if (Math.abs(determinant) <= EPSILON) return null;
+  const aSquared = a.x * a.x + a.y * a.y;
+  const bSquared = b.x * b.x + b.y * b.y;
+  const midSquared = mid.x * mid.x + mid.y * mid.y;
+  const center = {
+    x: (aSquared * (b.y - mid.y) + bSquared * (mid.y - a.y) + midSquared * (a.y - b.y)) / determinant,
+    y: (aSquared * (mid.x - b.x) + bSquared * (a.x - mid.x) + midSquared * (b.x - a.x)) / determinant,
+  };
+  const startAngle = Math.atan2(a.y - center.y, a.x - center.x);
+  const endAngle = Math.atan2(b.y - center.y, b.x - center.x);
+  const midAngle = Math.atan2(mid.y - center.y, mid.x - center.x);
+  const positiveSweep = normalizeAngle(endAngle - startAngle);
+  const positiveMid = normalizeAngle(midAngle - startAngle);
+  const sweep = positiveMid <= positiveSweep ? positiveSweep : positiveSweep - Math.PI * 2;
+  const radius = Math.hypot(a.x - center.x, a.y - center.y);
+  if (!Number.isFinite(radius) || radius <= EPSILON || Math.abs(sweep) <= EPSILON) return null;
+  return { center, radius, startAngle, sweep, length: radius * Math.abs(sweep) };
+}
+
+export function wallFrameAt(wall: Wall, distance: number) {
+  const arc = wallArc(wall);
+  if (!arc) {
+    const dx = wall.b.x - wall.a.x;
+    const dy = wall.b.y - wall.a.y;
+    const length = Math.hypot(dx, dy);
+    if (length <= EPSILON) throw new RangeError(`Wall "${wall.id}" has zero length`);
+    const ux = dx / length;
+    const uy = dy / length;
+    return {
+      length,
+      ux,
+      uy,
+      nx: -uy,
+      ny: ux,
+      point: { x: wall.a.x + ux * distance, y: wall.a.y + uy * distance },
+    };
   }
-  return { length, ux: dx / length, uy: dy / length, nx: -dy / length, ny: dx / length };
+  const clampedDistance = Math.max(0, Math.min(arc.length, distance));
+  const angle = arc.startAngle + Math.sign(arc.sweep) * clampedDistance / arc.radius;
+  const direction = Math.sign(arc.sweep);
+  const ux = -Math.sin(angle) * direction;
+  const uy = Math.cos(angle) * direction;
+  return {
+    length: arc.length,
+    ux,
+    uy,
+    nx: -uy,
+    ny: ux,
+    point: {
+      x: arc.center.x + Math.cos(angle) * arc.radius,
+      y: arc.center.y + Math.sin(angle) * arc.radius,
+    },
+  };
+}
+
+export function wallFrame(wall: Wall) {
+  return wallFrameAt(wall, 0);
+}
+
+export function wallPointAt(wall: Wall, distance: number): Pt {
+  return wallFrameAt(wall, distance).point;
+}
+
+export function wallPolyline(wall: Wall, maxStep = 0.1): Array<{ point: Pt; distance: number }> {
+  const frame = wallFrame(wall);
+  if (!wallArc(wall)) return [{ point: wall.a, distance: 0 }, { point: wall.b, distance: frame.length }];
+  const segments = Math.max(2, Math.min(512, Math.ceil(frame.length / Math.max(0.02, maxStep))));
+  return Array.from({ length: segments + 1 }, (_, index) => {
+    const distance = frame.length * index / segments;
+    return { point: wallPointAt(wall, distance), distance };
+  });
 }
 
 export function wallPolygon(wall: Wall): Pt[] {
-  const frame = wallFrame(wall);
   const half = wall.thickness / 2;
-  return [
-    { x: wall.a.x + frame.nx * half, y: wall.a.y + frame.ny * half },
-    { x: wall.b.x + frame.nx * half, y: wall.b.y + frame.ny * half },
-    { x: wall.b.x - frame.nx * half, y: wall.b.y - frame.ny * half },
-    { x: wall.a.x - frame.nx * half, y: wall.a.y - frame.ny * half },
+  const samples = wallPolyline(wall);
+  const positive = samples.map(sample => {
+    const frame = wallFrameAt(wall, sample.distance);
+    return { x: sample.point.x + frame.nx * half, y: sample.point.y + frame.ny * half };
+  });
+  const negative = samples.slice().reverse().map(sample => {
+    const frame = wallFrameAt(wall, sample.distance);
+    return { x: sample.point.x - frame.nx * half, y: sample.point.y - frame.ny * half };
+  });
+  return [...positive, ...negative];
+}
+
+function wallRenderPolygon(wall: Wall, walls: Wall[]): Pt[] {
+  const half = wall.thickness / 2;
+  const endpointMiter = (atStart: boolean) => {
+    const point = atStart ? wall.a : wall.b;
+    const connections = walls.flatMap(candidate => {
+      if (candidate.id === wall.id) return [];
+      return [
+        { candidate, atStart: true, point: candidate.a },
+        { candidate, atStart: false, point: candidate.b },
+      ].filter(connection => Math.hypot(connection.point.x - point.x, connection.point.y - point.y) <= 1e-3);
+    });
+    if (connections.length !== 1) return null;
+
+    const connection = connections[0];
+    const frame = wallFrameAt(wall, atStart ? 0 : wallFrame(wall).length);
+    const otherFrame = wallFrameAt(connection.candidate, connection.atStart ? 0 : wallFrame(connection.candidate).length);
+    const determinant = cross(
+      { x: frame.ux, y: frame.uy },
+      { x: otherFrame.ux, y: otherFrame.uy },
+    );
+    if (Math.abs(determinant) <= 1e-8) return null;
+
+    const joint = {
+      x: (point.x + connection.point.x) / 2,
+      y: (point.y + connection.point.y) / 2,
+    };
+    const currentOrientation = atStart ? -1 : 1;
+    const otherOrientation = connection.atStart ? 1 : -1;
+    const miter = (side: number) => {
+      const currentSide = {
+        x: joint.x + frame.nx * side * half,
+        y: joint.y + frame.ny * side * half,
+      };
+      const otherSideIndex = side * currentOrientation * otherOrientation;
+      const otherHalf = connection.candidate.thickness / 2;
+      const otherSide = {
+        x: joint.x + otherFrame.nx * otherSideIndex * otherHalf,
+        y: joint.y + otherFrame.ny * otherSideIndex * otherHalf,
+      };
+      const alongCurrent = cross(
+        { x: otherSide.x - currentSide.x, y: otherSide.y - currentSide.y },
+        { x: otherFrame.ux, y: otherFrame.uy },
+      ) / determinant;
+      const result = {
+        x: currentSide.x + frame.ux * alongCurrent,
+        y: currentSide.y + frame.uy * alongCurrent,
+      };
+      const limit = 8 * Math.max(half, otherHalf);
+      return Math.hypot(result.x - joint.x, result.y - joint.y) <= limit ? result : null;
+    };
+    const positive = miter(1);
+    const negative = miter(-1);
+    return positive && negative ? { positive, negative } : null;
+  };
+  const endpointExtension = (point: Pt, frame: ReturnType<typeof wallFrameAt>) => {
+    let extension = 0;
+    for (const candidate of walls) {
+      if (candidate.id === wall.id) continue;
+      const projection = projectPointToWall(point, candidate);
+      if (projection.distance > 1e-3) continue;
+      const candidateLength = wallFrame(candidate).length;
+      if (projection.offset <= 1e-3 || projection.offset >= candidateLength - 1e-3) continue;
+      const candidateFrame = wallFrameAt(candidate, projection.offset);
+      const overlap = Math.abs(frame.ux * candidateFrame.nx + frame.uy * candidateFrame.ny);
+      extension = Math.max(extension, candidate.thickness / 2 * overlap);
+    }
+    return extension;
+  };
+  const startMiter = endpointMiter(true);
+  const endMiter = endpointMiter(false);
+  const wallLength = wallFrame(wall).length;
+  const startExtension = startMiter ? 0 : endpointExtension(wall.a, wallFrameAt(wall, 0));
+  const endFrame = wallFrameAt(wall, wallLength);
+  const endExtension = endMiter ? 0 : endpointExtension(wall.b, endFrame);
+  const samples = wallPolyline(wall).map((sample, index, allSamples) => {
+    const frame = wallFrameAt(wall, sample.distance);
+    const extension = index === 0 ? -startExtension : index === allSamples.length - 1 ? endExtension : 0;
+    return {
+      ...sample,
+      point: {
+        x: sample.point.x + frame.ux * extension,
+        y: sample.point.y + frame.uy * extension,
+      },
+    };
+  });
+  const positive = samples.map((sample, index) => {
+    if (index === 0 && startMiter) return startMiter.positive;
+    if (index === samples.length - 1 && endMiter) return endMiter.positive;
+    const frame = wallFrameAt(wall, sample.distance);
+    return { x: sample.point.x + frame.nx * half, y: sample.point.y + frame.ny * half };
+  });
+  const negative = samples.slice().reverse().map((sample, index) => {
+    if (index === 0 && endMiter) return endMiter.negative;
+    if (index === samples.length - 1 && startMiter) return startMiter.negative;
+    const frame = wallFrameAt(wall, sample.distance);
+    return { x: sample.point.x - frame.nx * half, y: sample.point.y - frame.ny * half };
+  });
+  return [...positive, ...negative];
+}
+
+export type WallRenderGeometry = { polygon: Pt[]; outlinePath: string };
+
+function cross(first: Pt, second: Pt) {
+  return first.x * second.y - first.y * second.x;
+}
+
+function segmentIntersections(a: Pt, b: Pt, c: Pt, d: Pt): number[] {
+  const first = { x: b.x - a.x, y: b.y - a.y };
+  const second = { x: d.x - c.x, y: d.y - c.y };
+  const delta = { x: c.x - a.x, y: c.y - a.y };
+  const determinant = cross(first, second);
+  const lengthSquared = first.x * first.x + first.y * first.y;
+  if (lengthSquared <= EPSILON) return [];
+  if (Math.abs(determinant) > EPSILON) {
+    const alongFirst = cross(delta, second) / determinant;
+    const alongSecond = cross(delta, first) / determinant;
+    return alongFirst >= -EPSILON && alongFirst <= 1 + EPSILON
+      && alongSecond >= -EPSILON && alongSecond <= 1 + EPSILON
+      ? [Math.max(0, Math.min(1, alongFirst))]
+      : [];
+  }
+  if (Math.abs(cross(delta, first)) > EPSILON) return [];
+  const project = (point: Pt) => ((point.x - a.x) * first.x + (point.y - a.y) * first.y) / lengthSquared;
+  return [project(c), project(d)]
+    .filter(value => value >= -EPSILON && value <= 1 + EPSILON)
+    .map(value => Math.max(0, Math.min(1, value)));
+}
+
+function pointInPolygon(point: Pt, polygon: Pt[]): boolean {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index++) {
+    const a = polygon[index];
+    const b = polygon[previous];
+    if ((a.y > point.y) !== (b.y > point.y) &&
+        point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+function visibleOutlinePath(polygon: Pt[], otherPolygons: Pt[][]): string {
+  const allPolygons = [polygon, ...otherPolygons];
+  const outlines: string[] = [];
+  for (let index = 0; index < polygon.length; index++) {
+    const start = polygon[index];
+    const end = polygon[(index + 1) % polygon.length];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (length <= EPSILON) continue;
+    const cuts = [0, 1];
+    for (const other of otherPolygons) {
+      for (let otherIndex = 0; otherIndex < other.length; otherIndex++) {
+        cuts.push(...segmentIntersections(
+          start,
+          end,
+          other[otherIndex],
+          other[(otherIndex + 1) % other.length],
+        ));
+      }
+    }
+    cuts.sort((first, second) => first - second);
+    const uniqueCuts = cuts.filter((value, cutIndex) => cutIndex === 0 || value - cuts[cutIndex - 1] > 1e-8);
+    for (let cutIndex = 0; cutIndex < uniqueCuts.length - 1; cutIndex++) {
+      const from = uniqueCuts[cutIndex];
+      const to = uniqueCuts[cutIndex + 1];
+      if (to - from <= 1e-8) continue;
+      const middle = (from + to) / 2;
+      const normal = { x: -dy / length * 1e-5, y: dx / length * 1e-5 };
+      const sample = { x: start.x + dx * middle, y: start.y + dy * middle };
+      const leftInside = allPolygons.some(candidate => pointInPolygon(
+        { x: sample.x + normal.x, y: sample.y + normal.y },
+        candidate,
+      ));
+      const rightInside = allPolygons.some(candidate => pointInPolygon(
+        { x: sample.x - normal.x, y: sample.y - normal.y },
+        candidate,
+      ));
+      if (leftInside === rightInside) continue;
+      const fromPoint = { x: start.x + dx * from, y: start.y + dy * from };
+      const toPoint = { x: start.x + dx * to, y: start.y + dy * to };
+      outlines.push(`M ${fromPoint.x} ${fromPoint.y} L ${toPoint.x} ${toPoint.y}`);
+    }
+  }
+  return outlines.join(' ');
+}
+
+export function wallRenderGeometry(wall: Wall, walls: Wall[]): WallRenderGeometry {
+  const polygon = wallRenderPolygon(wall, walls);
+  const otherPolygons = walls
+    .filter(candidate => candidate.id !== wall.id)
+    .map(candidate => wallRenderPolygon(candidate, walls));
+  return { polygon, outlinePath: visibleOutlinePath(polygon, otherPolygons) };
+}
+
+export function wallBounds(wall: Wall) {
+  const points = wallPolygon(wall);
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  return {
+    x: Math.min(...xs),
+    y: Math.min(...ys),
+    w: Math.max(...xs) - Math.min(...xs),
+    h: Math.max(...ys) - Math.min(...ys),
+  };
+}
+
+export function wallStripPolygon(wall: Wall, start: number, end: number): Pt[] {
+  const length = wallFrame(wall).length;
+  const low = Math.max(0, Math.min(length, start));
+  const high = Math.max(low, Math.min(length, end));
+  const samples = [
+    { point: wallPointAt(wall, low), distance: low },
+    ...wallPolyline(wall).filter(sample => sample.distance > low && sample.distance < high),
+    { point: wallPointAt(wall, high), distance: high },
   ];
+  const half = wall.thickness / 2;
+  const positive = samples.map(sample => {
+    const frame = wallFrameAt(wall, sample.distance);
+    return { x: sample.point.x + frame.nx * half, y: sample.point.y + frame.ny * half };
+  });
+  const negative = samples.slice().reverse().map(sample => {
+    const frame = wallFrameAt(wall, sample.distance);
+    return { x: sample.point.x - frame.nx * half, y: sample.point.y - frame.ny * half };
+  });
+  return [...positive, ...negative];
 }
 
 export function distToSegment(point: Pt, a: Pt, b: Pt): number {
@@ -30,6 +338,82 @@ export function distToSegment(point: Pt, a: Pt, b: Pt): number {
   if (lengthSquared <= EPSILON) return Math.hypot(point.x - a.x, point.y - a.y);
   const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared));
   return Math.hypot(point.x - (a.x + dx * t), point.y - (a.y + dy * t));
+}
+
+export function distanceToWall(point: Pt, wall: Wall): number {
+  const samples = wallPolyline(wall);
+  let minimum = Infinity;
+  for (let index = 0; index < samples.length - 1; index++) {
+    minimum = Math.min(minimum, distToSegment(point, samples[index].point, samples[index + 1].point));
+  }
+  return minimum;
+}
+
+export function projectPointToWall(point: Pt, wall: Wall) {
+  const samples = wallPolyline(wall);
+  let best = { offset: 0, point: wall.a, distance: Infinity };
+  for (let index = 0; index < samples.length - 1; index++) {
+    const start = samples[index];
+    const end = samples[index + 1];
+    const dx = end.point.x - start.point.x;
+    const dy = end.point.y - start.point.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const ratio = lengthSquared <= EPSILON
+      ? 0
+      : Math.max(0, Math.min(1, ((point.x - start.point.x) * dx + (point.y - start.point.y) * dy) / lengthSquared));
+    const projected = { x: start.point.x + dx * ratio, y: start.point.y + dy * ratio };
+    const distance = Math.hypot(point.x - projected.x, point.y - projected.y);
+    if (distance < best.distance) {
+      best = {
+        offset: start.distance + (end.distance - start.distance) * ratio,
+        point: projected,
+        distance,
+      };
+    }
+  }
+  return best;
+}
+
+export function snapPointToWallNetwork(point: Pt, walls: Wall[], tolerance: number): Pt | null {
+  const candidates: Pt[] = [];
+  for (const wall of walls) {
+    candidates.push(wall.a, wall.b);
+    const projection = projectPointToWall(point, wall);
+    if (projection.offset > 0.025 && projection.offset < wallFrame(wall).length - 0.025) candidates.push(projection.point);
+  }
+  return candidates.reduce<{ point: Pt; distance: number } | null>((best, candidate) => {
+    const distance = Math.hypot(point.x - candidate.x, point.y - candidate.y);
+    return distance <= tolerance && (!best || distance < best.distance) ? { point: candidate, distance } : best;
+  }, null)?.point ?? null;
+}
+
+export function openingEndpoints(wall: Wall, opening: Opening): [Pt, Pt] {
+  const halfWidth = opening.width / 2;
+  return [
+    wallPointAt(wall, Math.max(0, opening.offset - halfWidth)),
+    wallPointAt(wall, Math.min(wallFrame(wall).length, opening.offset + halfWidth)),
+  ];
+}
+
+function openingMountOffset(wall: Wall, opening: Opening) {
+  if (opening.mount === 'side-a') return wall.thickness / 2;
+  if (opening.mount === 'side-b') return -wall.thickness / 2;
+  return 0;
+}
+
+function mountedPoint(wall: Wall, distance: number, mountOffset: number) {
+  const frame = wallFrameAt(wall, distance);
+  return { x: frame.point.x + frame.nx * mountOffset, y: frame.point.y + frame.ny * mountOffset };
+}
+
+export function openingCenter(wall: Wall, opening: Opening): Pt {
+  return wallPointAt(wall, opening.offset);
+}
+
+export function wallPathData(wall: Wall) {
+  return wallPolyline(wall)
+    .map((sample, index) => `${index === 0 ? 'M' : 'L'} ${sample.point.x} ${sample.point.y}`)
+    .join(' ');
 }
 
 export function rectPolygon(item: Pick<Floor['items'][number], 'x' | 'y' | 'w' | 'h' | 'rot'>): Pt[] {
@@ -51,14 +435,20 @@ export function rectPolygon(item: Pick<Floor['items'][number], 'x' | 'y' | 'w' |
 }
 
 export function openingSwing(wall: Wall, opening: Opening) {
-  const frame = wallFrame(wall);
-  const center = { x: wall.a.x + frame.ux * opening.offset, y: wall.a.y + frame.uy * opening.offset };
+  const mountOffset = openingMountOffset(wall, opening);
   const halfWidth = opening.width / 2;
+  const center = mountedPoint(wall, opening.offset, mountOffset);
   const side = opening.side == null ? 1 : opening.side;
   const hingeSign = opening.hinge === 'a' ? -1 : 1;
-  const hinge = { x: center.x + frame.ux * halfWidth * hingeSign, y: center.y + frame.uy * halfWidth * hingeSign };
-  const jamb = { x: center.x - frame.ux * halfWidth * hingeSign, y: center.y - frame.uy * halfWidth * hingeSign };
-  const leaf = { x: hinge.x + frame.nx * side * opening.width, y: hinge.y + frame.ny * side * opening.width };
+  const hingeDistance = opening.offset + halfWidth * hingeSign;
+  const jambDistance = opening.offset - halfWidth * hingeSign;
+  const hinge = mountedPoint(wall, hingeDistance, mountOffset);
+  const jamb = mountedPoint(wall, jambDistance, mountOffset);
+  const hingeFrame = wallFrameAt(wall, hingeDistance);
+  const leaf = {
+    x: hinge.x + hingeFrame.nx * side * opening.width,
+    y: hinge.y + hingeFrame.ny * side * opening.width,
+  };
   const a0 = Math.atan2(jamb.y - hinge.y, jamb.x - hinge.x);
   const a1 = Math.atan2(leaf.y - hinge.y, leaf.x - hinge.x);
   let delta = a1 - a0;
@@ -207,10 +597,11 @@ export function buildRooms(floor: Pick<Floor, 'walls' | 'openings' | 'roomNames'
   const margin = 0.6;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const wall of floor.walls) {
-    minX = Math.min(minX, wall.a.x - wall.thickness, wall.b.x - wall.thickness);
-    minY = Math.min(minY, wall.a.y - wall.thickness, wall.b.y - wall.thickness);
-    maxX = Math.max(maxX, wall.a.x + wall.thickness, wall.b.x + wall.thickness);
-    maxY = Math.max(maxY, wall.a.y + wall.thickness, wall.b.y + wall.thickness);
+    const bounds = wallBounds(wall);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.w);
+    maxY = Math.max(maxY, bounds.y + bounds.h);
   }
   const x0 = minX - margin;
   const y0 = minY - margin;
@@ -225,14 +616,14 @@ export function buildRooms(floor: Pick<Floor, 'walls' | 'openings' | 'roomNames'
   const cellPoint = (x: number, y: number): Pt => ({ x: x0 + (x + 0.5) * cell, y: y0 + (y + 0.5) * cell });
 
   for (const wall of floor.walls) {
-    const half = wall.thickness / 2;
-    const minCellX = Math.max(0, Math.floor((Math.min(wall.a.x, wall.b.x) - half - x0) / cell));
-    const maxCellX = Math.min(width - 1, Math.ceil((Math.max(wall.a.x, wall.b.x) + half - x0) / cell));
-    const minCellY = Math.max(0, Math.floor((Math.min(wall.a.y, wall.b.y) - half - y0) / cell));
-    const maxCellY = Math.min(height - 1, Math.ceil((Math.max(wall.a.y, wall.b.y) + half - y0) / cell));
+    const bounds = wallBounds(wall);
+    const minCellX = Math.max(0, Math.floor((bounds.x - x0) / cell));
+    const maxCellX = Math.min(width - 1, Math.ceil((bounds.x + bounds.w - x0) / cell));
+    const minCellY = Math.max(0, Math.floor((bounds.y - y0) / cell));
+    const maxCellY = Math.min(height - 1, Math.ceil((bounds.y + bounds.h - y0) / cell));
     for (let y = minCellY; y <= maxCellY; y++) {
       for (let x = minCellX; x <= maxCellX; x++) {
-        if (distToSegment(cellPoint(x, y), wall.a, wall.b) <= half) blocked[y * width + x] = 1;
+        if (distanceToWall(cellPoint(x, y), wall) <= wall.thickness / 2) blocked[y * width + x] = 1;
       }
     }
   }
@@ -243,24 +634,22 @@ export function buildRooms(floor: Pick<Floor, 'walls' | 'openings' | 'roomNames'
     // Двери и купе — границы помещений: попоточные расчёты (ОВ, тепловая карта,
     // подписи) требуют отдельных комнат; v43 связывал комнаты через двери
     if (opening.type === 'door' || opening.type === 'slide') continue;
-    const frame = wallFrame(wall);
-    const center = { x: wall.a.x + frame.ux * opening.offset, y: wall.a.y + frame.uy * opening.offset };
+    const center = wallPointAt(wall, opening.offset);
+    const bounds = wallBounds(wall);
     const halfWidth = opening.width / 2;
     const halfThickness = wall.thickness / 2 + cell;
-    const extentX = Math.abs(frame.ux) * halfWidth + Math.abs(frame.nx) * halfThickness;
-    const extentY = Math.abs(frame.uy) * halfWidth + Math.abs(frame.ny) * halfThickness;
-    const minCellX = Math.max(0, Math.floor((center.x - extentX - x0) / cell));
-    const maxCellX = Math.min(width - 1, Math.ceil((center.x + extentX - x0) / cell));
-    const minCellY = Math.max(0, Math.floor((center.y - extentY - y0) / cell));
-    const maxCellY = Math.min(height - 1, Math.ceil((center.y + extentY - y0) / cell));
+    const extent = halfWidth + halfThickness;
+    const minCellX = Math.max(0, Math.floor((Math.max(bounds.x, center.x - extent) - x0) / cell));
+    const maxCellX = Math.min(width - 1, Math.ceil((Math.min(bounds.x + bounds.w, center.x + extent) - x0) / cell));
+    const minCellY = Math.max(0, Math.floor((Math.max(bounds.y, center.y - extent) - y0) / cell));
+    const maxCellY = Math.min(height - 1, Math.ceil((Math.min(bounds.y + bounds.h, center.y + extent) - y0) / cell));
     for (let y = minCellY; y <= maxCellY; y++) {
       for (let x = minCellX; x <= maxCellX; x++) {
         const index = y * width + x;
         const point = cellPoint(x, y);
-        const dx = point.x - center.x;
-        const dy = point.y - center.y;
-        if (Math.abs(dx * frame.ux + dy * frame.uy) <= halfWidth &&
-          Math.abs(dx * frame.nx + dy * frame.ny) <= halfThickness) blocked[index] = 0;
+        const projected = projectPointToWall(point, wall);
+        if (Math.abs(projected.offset - opening.offset) <= halfWidth &&
+          projected.distance <= halfThickness) blocked[index] = 0;
       }
     }
   }
@@ -358,9 +747,4 @@ export function isInsideFloor(grid: RoomGrid | null, rect: { x: number; y: numbe
   const corners = rectPolygon(rect);
   const roomId = roomAt(grid, corners[0].x, corners[0].y);
   return roomId !== null && corners.every(point => roomAt(grid, point.x, point.y) === roomId);
-}
-
-export function openingCenter(wall: Wall, opening: Opening): Pt {
-  const frame = wallFrame(wall);
-  return { x: wall.a.x + frame.ux * opening.offset, y: wall.a.y + frame.uy * opening.offset };
 }

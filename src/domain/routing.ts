@@ -1,16 +1,18 @@
-import { distToSegment, wallFrame } from './geometry';
+import { distanceToWall, projectPointToWall, wallBounds } from './geometry';
 import type { Floor, Pt } from './types';
 
 export type RoutingOptions = {
   cellSize: number;
   wallClearance: number;
   turnPenalty: number;
+  allowWallCrossing: boolean;
 };
 
 export const defaultRoutingOptions: RoutingOptions = {
   cellSize: 0.12,
   wallClearance: 0.06,
   turnPenalty: 0.9,
+  allowWallCrossing: false,
 };
 
 type RouteGrid = {
@@ -28,10 +30,11 @@ function buildRouteGrid(
 ): RouteGrid {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const wall of floor.walls) {
-    minX = Math.min(minX, wall.a.x, wall.b.x);
-    minY = Math.min(minY, wall.a.y, wall.b.y);
-    maxX = Math.max(maxX, wall.a.x, wall.b.x);
-    maxY = Math.max(maxY, wall.a.y, wall.b.y);
+    const bounds = wallBounds(wall);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.w);
+    maxY = Math.max(maxY, bounds.y + bounds.h);
   }
   if (!floor.walls.length) {
     minX = 0;
@@ -52,36 +55,58 @@ function buildRouteGrid(
     .map(opening => {
       const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
       if (!wall) return null;
-      const frame = wallFrame(wall);
       return {
         wall,
-        frame,
-        center: {
-          x: wall.a.x + frame.ux * opening.offset,
-          y: wall.a.y + frame.uy * opening.offset,
-        },
+        offset: opening.offset,
         halfWidth: opening.width / 2,
       };
     })
     .filter((opening): opening is NonNullable<typeof opening> => opening !== null);
+  const glazedOpenings = floor.openings
+    .filter(opening => opening.type === 'window' || opening.type === 'glass')
+    .map(opening => {
+      const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
+      return wall ? { wall, offset: opening.offset, halfWidth: opening.width / 2 } : null;
+    })
+    .filter((opening): opening is NonNullable<typeof opening> => opening !== null);
 
-  for (const wall of floor.walls) {
-    const minCellX = Math.max(0, Math.floor((Math.min(wall.a.x, wall.b.x) - wall.thickness / 2 - options.wallClearance - x0) / cell));
-    const maxCellX = Math.min(width - 1, Math.ceil((Math.max(wall.a.x, wall.b.x) + wall.thickness / 2 + options.wallClearance - x0) / cell));
-    const minCellY = Math.max(0, Math.floor((Math.min(wall.a.y, wall.b.y) - wall.thickness / 2 - options.wallClearance - y0) / cell));
-    const maxCellY = Math.min(height - 1, Math.ceil((Math.max(wall.a.y, wall.b.y) + wall.thickness / 2 + options.wallClearance - y0) / cell));
-    for (let y = minCellY; y <= maxCellY; y++) {
-      for (let x = minCellX; x <= maxCellX; x++) {
-        const point = { x: x0 + (x + 0.5) * cell, y: y0 + (y + 0.5) * cell };
-        if (distToSegment(point, wall.a, wall.b) > wall.thickness / 2 + options.wallClearance) continue;
-        const hasOpening = wallOpenings.some(candidate => {
-          if (candidate.wall.id !== wall.id) return false;
-          const dx = point.x - candidate.center.x;
-          const dy = point.y - candidate.center.y;
-          return Math.abs(dx * candidate.frame.ux + dy * candidate.frame.uy) <= candidate.halfWidth &&
-            Math.abs(dx * candidate.frame.nx + dy * candidate.frame.ny) <= wall.thickness / 2 + options.wallClearance + 0.03;
-        });
-        if (!hasOpening) blocked[y * width + x] = 1;
+  if (!options.allowWallCrossing) {
+    for (const wall of floor.walls) {
+      const bounds = wallBounds(wall);
+      const extent = wall.thickness / 2 + options.wallClearance;
+      const minCellX = Math.max(0, Math.floor((bounds.x - extent - x0) / cell));
+      const maxCellX = Math.min(width - 1, Math.ceil((bounds.x + bounds.w + extent - x0) / cell));
+      const minCellY = Math.max(0, Math.floor((bounds.y - extent - y0) / cell));
+      const maxCellY = Math.min(height - 1, Math.ceil((bounds.y + bounds.h + extent - y0) / cell));
+      for (let y = minCellY; y <= maxCellY; y++) {
+        for (let x = minCellX; x <= maxCellX; x++) {
+          const point = { x: x0 + (x + 0.5) * cell, y: y0 + (y + 0.5) * cell };
+          if (distanceToWall(point, wall) > extent) continue;
+          const hasOpening = wallOpenings.some(candidate => {
+            if (candidate.wall.id !== wall.id) return false;
+            const projected = projectPointToWall(point, wall);
+            return Math.abs(projected.offset - candidate.offset) <= candidate.halfWidth &&
+              projected.distance <= wall.thickness / 2 + options.wallClearance + 0.03;
+          });
+          if (!hasOpening) blocked[y * width + x] = 1;
+        }
+      }
+    }
+  } else {
+    for (const { wall, offset, halfWidth } of glazedOpenings) {
+      const bounds = wallBounds(wall);
+      const extent = wall.thickness / 2 + options.wallClearance;
+      const minCellX = Math.max(0, Math.floor((bounds.x - extent - x0) / cell));
+      const maxCellX = Math.min(width - 1, Math.ceil((bounds.x + bounds.w + extent - x0) / cell));
+      const minCellY = Math.max(0, Math.floor((bounds.y - extent - y0) / cell));
+      const maxCellY = Math.min(height - 1, Math.ceil((bounds.y + bounds.h + extent - y0) / cell));
+      for (let y = minCellY; y <= maxCellY; y++) {
+        for (let x = minCellX; x <= maxCellX; x++) {
+          const point = { x: x0 + (x + 0.5) * cell, y: y0 + (y + 0.5) * cell };
+          if (distanceToWall(point, wall) > extent) continue;
+          const projected = projectPointToWall(point, wall);
+          if (Math.abs(projected.offset - offset) <= halfWidth) blocked[y * width + x] = 1;
+        }
       }
     }
   }
@@ -230,7 +255,8 @@ export function createOrthogonalRouter(
   const settings = { ...defaultRoutingOptions, ...options };
   if (!Number.isFinite(settings.cellSize) || settings.cellSize <= 0 ||
     !Number.isFinite(settings.wallClearance) || settings.wallClearance < 0 ||
-    !Number.isFinite(settings.turnPenalty) || settings.turnPenalty < 0) {
+    !Number.isFinite(settings.turnPenalty) || settings.turnPenalty < 0 ||
+    typeof settings.allowWallCrossing !== 'boolean') {
     throw new RangeError('Route settings must be finite and non-negative, with a positive cell size');
   }
   const grid = buildRouteGrid(floor, settings);

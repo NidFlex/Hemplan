@@ -61,11 +61,19 @@ export function buildItemParts(item: Item, baseColor: string): ItemPart[] {
         box(0, 0, w, h, z0, z1, baseColor),
         box(w * 0.12, -0.014, w * 0.76, h * 0.06, z0 + height * 0.25, z0 + height * 0.78, mixColor(baseColor, '#000000', 0.4), 0.004),
       ];
-    case 'sofa':
+    case 'sofa': {
+      const back = Math.min(item.back ?? 0.22, h * 0.3);
+      const arm = Math.min(0.18, w * 0.12);
+      const seat = z0 + height * 0.48;
+      const cushionTop = seat + Math.min(0.12, height * 0.18);
       return [
-        box(0, 0, w, h, z0, z0 + height * 0.5, baseColor),
-        box(0, 0, 0.22, h, z0, z1, shade(baseColor, 0.9), 0.003),
+        box(0, 0, w, h, z0, seat, baseColor),
+        box(0, 0, w, back, seat, z1, shade(baseColor, 0.82), 0.003),
+        box(0, back, arm, h - back, seat, z0 + height * 0.82, shade(baseColor, 0.9), 0.003),
+        box(w - arm, back, arm, h - back, seat, z0 + height * 0.82, shade(baseColor, 0.9), 0.003),
+        box(arm + 0.04, back + 0.04, w - arm * 2 - 0.08, h - back - 0.08, seat, cushionTop, mixColor(baseColor, '#ffffff', 0.2), 0.004),
       ];
+    }
     case 'bed':
     case 'mattress':
       return [
