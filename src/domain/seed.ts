@@ -89,8 +89,8 @@ function createFloor() {
     item('plant', 'plant', 6.9, 6.6, 0.4, 0.4, 'Растение', { color: green }),
   ];
 
-  const node = (id: string, kind: string, x: number, y: number, h: number, label: string, circ: string | null, count = 1) => ({
-    id: `${prefix}-${id}`, type: kind, x, y, h, n: count, circ, feed: null, label,
+  const node = (id: string, kind: string, x: number, y: number, h: number, label: string, circ: string | null, count = 1, controls?: string[]) => ({
+    id: `${prefix}-${id}`, type: kind, x, y, h, n: count, circ, feed: null, label, controls,
   });
   const nodes = [
     node('panel', 'panel', 0.3, 2.9, 1.6, 'Щит в фальш-стене', null),
@@ -113,12 +113,13 @@ function createFloor() {
     node('outlet-washer', 'outlet', 2.3, 1.7, 1.0, 'Розетка стиральной машины h=1000', 'c-sockets'),
     node('outlet-bath', 'outlet', 1.0, 2.3, 1.0, 'Розетка полотенцесушителя h=1000', 'c-sockets'),
     node('power-cooktop', 'outlet380', 4.3, 0.5, 0.3, 'Варочная панель 7 кВт', 'c-power'),
-    node('switch-entry', 'switch', 0.3, 3.4, 0.9, 'Выключатель коридора h=900', 'c-light'),
-    node('switch-living', 'switch', 2.9, 3.6, 0.9, 'Выключатель гостиной h=900', 'c-light'),
-    node('switch-bed', 'switch', 1.6, 5.4, 0.9, 'Выключатель спальни h=900', 'c-light'),
-    node('switch-bath', 'switch', 1.6, 2.4, 0.9, 'Выключатель санузла h=900', 'c-light'),
-    node('net-tv', 'rj45', 6.4, 4.4, 1.3, 'Интернет ТВ h=1300', 'c-network'),
-    node('net-bed', 'rj45', 3.9, 5.5, 0.3, 'Интернет спальни h=300', 'c-network'),
+    node('switch-entry', 'switch', 0.3, 3.4, 0.9, 'Выключатель коридора h=900', 'c-light', 1, [`${prefix}-light-corr`]),
+    node('switch-living', 'switch', 2.9, 3.6, 0.9, 'Выключатель гостиной h=900', 'c-light', 1, [`${prefix}-light-living`, `${prefix}-light-dining`]),
+    node('switch-kitchen', 'switch', 4.45, 0.9, 0.9, 'Выключатель кухни h=900', 'c-light', 1, [`${prefix}-light-kitchen`]),
+    node('switch-bed', 'switch', 1.6, 5.4, 0.9, 'Выключатель спальни h=900', 'c-light', 1, [`${prefix}-light-bed`]),
+    node('switch-bath', 'switch', 1.6, 2.4, 0.9, 'Выключатель санузла h=900', 'c-light', 1, [`${prefix}-light-bath`]),
+    node('net-tv', 'rj45', 6.35, 4.4, 1.3, 'Интернет ТВ h=1300', 'c-network'),
+    node('net-bed', 'rj45', 4.05, 6.8, 0.3, 'Интернет спальни h=300', 'c-network'),
   ];
 
   return {

@@ -60,6 +60,7 @@ const nodeSchema = z.object({
   count: finite.nonnegative(),
   circuitId: z.string().nullable(),
   feedId: z.string().nullable(),
+  controls: z.array(z.string()).optional(),
   note: z.string(),
   label: z.string(),
   floorId: z.string().min(1),

@@ -61,6 +61,7 @@ export type Node = {
   note: string;
   label: string;
   floorId: string;
+  controls?: string[];
   extra?: Record<string, unknown>;
 };
 

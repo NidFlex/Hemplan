@@ -97,6 +97,27 @@ export default function ObjectPopup({
                 {circuits.map(circuit => <option key={circuit.id} value={circuit.id}>{circuit.tag} · {circuit.name}</option>)}
               </select>
             </label>
+            {['switch', 'pass'].includes(node.kind) && (
+              <label className="wide">Управляет светом (пунктир на плане)
+                <span className="object-popup-checks">
+                  {floor.nodes.filter(candidate => ['light', 'spot', 'led'].includes(candidate.kind)).map(light => (
+                    <label key={light.id} className="check">
+                      <input
+                        type="checkbox"
+                        checked={(node.controls ?? []).includes(light.id)}
+                        onChange={event => {
+                          const controls = event.target.checked
+                            ? [...(node.controls ?? []), light.id]
+                            : (node.controls ?? []).filter(id => id !== light.id);
+                          patchNode({ controls });
+                        }}
+                      />
+                      {light.label}
+                    </label>
+                  ))}
+                </span>
+              </label>
+            )}
           </>
         )}
         {opening && (

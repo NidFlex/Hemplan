@@ -132,7 +132,8 @@ function mapNode(value: unknown, index: number, floorId: string): Node {
     note: text(source.note, ''),
     label: text(source.label, text(source.type, 'Узел')),
     floorId,
-    extra: extras(source, ['id', 'kind', 'type', 'x', 'y', 'h', 'count', 'n', 'circuitId', 'circ', 'feedId', 'feed', 'note', 'label', 'floorId', 'extra']),
+    controls: Array.isArray(source.controls) ? source.controls.filter((id): id is string => typeof id === 'string') : undefined,
+    extra: extras(source, ['id', 'kind', 'type', 'x', 'y', 'h', 'count', 'n', 'circuitId', 'circ', 'feedId', 'feed', 'note', 'label', 'floorId', 'controls', 'extra']),
   };
 }
 

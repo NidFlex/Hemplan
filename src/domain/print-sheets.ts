@@ -1,3 +1,4 @@
+import { frameSchedule } from './frames';
 import { buildRooms } from './geometry';
 import type { ElectricalCalculation } from './electrical';
 import type { VentilationCalculation } from './ventilation';
@@ -181,6 +182,13 @@ export function createPrintSheetData(
         ],
       },
     ];
+  }
+  if (system === 'elec') {
+    tables.push({
+      title: 'Рамки и посты (блоки механизмов)',
+      headers: ['Рамка', 'Кол-во, шт'],
+      rows: frameSchedule(floor.nodes).map(frame => [`${frame.posts} пост${frame.posts === 1 ? '' : frame.posts < 5 ? 'а' : 'ов'}`, String(frame.qty)]),
+    });
   }
   tables = [explication, ...tables];
   const heights = heightRows(floor, system);

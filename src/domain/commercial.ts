@@ -1,4 +1,5 @@
 import type { ElectricalCalculation } from './electrical';
+import { frameSchedule } from './frames';
 import type { Floor } from './types';
 import type { VentilationCalculation } from './ventilation';
 import type { WaterCalculation } from './water';
@@ -99,6 +100,9 @@ export function buildSpecification(
   add('SA', 'Выключатель / проходной', 'Legrand / Schneider', '—', countNodes(floor, ['switch', 'pass']), 'шт', 'h=0.9 м');
   add('EL', 'Светильник, спот, LED', 'по проекту', '—', countNodes(floor, ['light', 'spot', 'led', 'sensor']), 'шт', 'СанПиН 1.2.3685-21');
   add('XP', 'Розетка cat6 / ТВ / HDMI', 'Legrand', '—', countNodes(floor, ['rj45', 'tv', 'hdmi']), 'шт', 'Отдельная трасса');
+  for (const frame of frameSchedule(floor.nodes)) {
+    add('XR', `Рамка ${frame.posts} пост${frame.posts === 1 ? '' : frame.posts < 5 ? 'а' : 'ов'}`, 'Legrand / Schneider', '—', frame.qty, 'шт', 'Блок механизмов ≤20 см');
+  }
 
   add('WP', `Труба ${water.pipeName} Ø16`, 'Valtec', `${water.pipeName}-16`, Math.ceil(water.coldLength + water.hotLength), 'м', 'СП 30');
   add('WK', 'Кран шаровой 1/2″', 'Valtec', 'VT.214.N.04', water.fixtures.length * 2, 'шт', 'На подводке');

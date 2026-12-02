@@ -1618,6 +1618,26 @@ export default function Plan2D({
           );
         })}
 
+        {floor.nodes.filter(node => node.controls?.length).map(switchNode => (
+          <g key={`ctrl-${switchNode.id}`} data-system="elec" pointerEvents="none">
+            {(switchNode.controls ?? []).map(lightId => {
+              const light = floor.nodes.find(candidate => candidate.id === lightId);
+              if (!light) return null;
+              return (
+                <line
+                  key={lightId}
+                  x1={switchNode.x}
+                  y1={switchNode.y}
+                  x2={light.x}
+                  y2={light.y}
+                  stroke="#ff5d7a"
+                  strokeWidth="0.02"
+                  strokeDasharray=".12 .08"
+                />
+              );
+            })}
+          </g>
+        ))}
         {floor.nodes.map(node => {
           const isSelected = selected?.kind === 'node' && selected.id === node.id;
           const color = markerColor(node);
