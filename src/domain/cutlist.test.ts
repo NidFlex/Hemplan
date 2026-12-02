@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createCabinetModule } from './cabinet';
-import { buildCutList, cutSummary, defaultCutOptions, moduleFromItem, packPanels } from './cutlist';
+import { buildCutList, cutSummary, defaultCutOptions, edgeSummary, moduleFromItem, packPanels, partLabel } from './cutlist';
 import type { Item } from './types';
 
 describe('furniture cut list', () => {
@@ -87,6 +87,33 @@ describe('furniture cut list', () => {
     for (let sheet = 0; sheet < pack.sheets; sheet++) {
       expect(separable(pack.placements.filter(placement => placement.sheet === sheet))).toBe(true);
     }
+  });
+
+  it('specs edge banding per side and drilling coordinates inside each part', () => {
+    const parts = buildCutList(createCabinetModule('base'));
+    const door = parts.find(part => part.id.startsWith('door-'))!;
+    expect(door.edges).toHaveLength(4);
+    expect(door.edges.every(edge => edge.thickness === 2)).toBe(true);
+    expect(door.holes.filter(hole => hole.kind === 'cup')).toHaveLength(2);
+    const side = parts.find(part => part.id === 'side')!;
+    expect(side.edges).toEqual([{ side: 'left', lengthMm: side.height, thickness: 0.4 }]);
+    expect(side.holes.filter(hole => hole.kind === 'confirmat').length).toBeGreaterThanOrEqual(3);
+    const system = side.holes.filter(hole => hole.kind === 'system');
+    expect(system.length).toBeGreaterThan(5);
+    expect(system[1].y - system[0].y).toBe(32);
+    for (const part of parts) {
+      for (const hole of part.holes) {
+        expect(hole.x).toBeGreaterThanOrEqual(0);
+        expect(hole.y).toBeGreaterThanOrEqual(0);
+        expect(hole.x).toBeLessThanOrEqual(part.width);
+        expect(hole.y).toBeLessThanOrEqual(part.height);
+      }
+    }
+    const summary = edgeSummary(parts);
+    expect(summary.thin).toBeGreaterThan(0);
+    expect(summary.thick).toBeGreaterThan(0);
+    expect(partLabel(parts[0], 0)).toMatch(/^01·/);
+    expect(partLabel(parts[1], 1)).toMatch(/^02·/);
   });
 
   it('derives a box-furniture module from a placed wardrobe', () => {

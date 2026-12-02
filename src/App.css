@@ -264,6 +264,25 @@
 .cutlist-table td { padding: 4px 8px; border-bottom: 1px solid #ffffff0d; }
 .cutlist-hardware td { color: #8290a5; }
 .cutlist-actions { flex: none; }
+.cutlist-tabs { padding: 8px 16px 0; }
+.cutlist-hole { display: inline-block; margin: 0 10px 2px 0; padding: 1px 6px; background: #ffffff0a; border-radius: 4px; font: 9px 'DM Mono', monospace; color: #9aa8bb; }
+.cutlist-labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.cutlist-label { position: relative; display: grid; gap: 2px; padding: 8px 10px; background: #f5f0e6; color: #2a2418; border: 1px dashed #8a6a3f; border-radius: 6px; font-size: 9px; }
+.cutlist-label strong { font: 11px 'DM Mono', monospace; letter-spacing: .04em; }
+.cutlist-label-size { font: 12px 'DM Mono', monospace; font-weight: 700; }
+.cutlist-label-edges { position: absolute; inset: 0; pointer-events: none; }
+.cutlist-label-edges i { position: absolute; background: transparent; }
+.cutlist-label-edges .edge-top { top: 0; left: 0; right: 0; height: 3px; }
+.cutlist-label-edges .edge-bottom { bottom: 0; left: 0; right: 0; height: 3px; }
+.cutlist-label-edges .edge-left { left: 0; top: 0; bottom: 0; width: 3px; }
+.cutlist-label-edges .edge-right { right: 0; top: 0; bottom: 0; width: 3px; }
+.cutlist-label-edges .banded.t04 { background: #b98a52; }
+.cutlist-label-edges .banded.t2 { background: #6b4a26; }
+@media print {
+  .cutlist-tabs, .cutlist-options, .cutlist-sheets, .cutlist-table, .wizard-note { display: none; }
+  .cutlist-labels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+  .cutlist-label { background: #fff; border: 1px solid #444; break-inside: avoid; }
+}
 @media (max-width: 780px) { .cutlist-options { grid-template-columns: 1fr; } }
 @media print {
   .cutlist-backdrop { position: static; padding: 0; background: #fff; backdrop-filter: none; }
