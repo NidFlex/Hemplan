@@ -11,6 +11,7 @@ export type CutPart = {
   qty: number;
   edgeMm: number;
   kind: 'panel' | 'back' | 'brace' | 'rail' | 'support' | 'hardware';
+  grain: 'height' | 'width' | 'none';
 };
 
 export type CutOptions = {
@@ -56,7 +57,7 @@ export function buildCutList(module: CabinetModule, options: CutOptions = defaul
   const H = mm(module.H);
   const ct = 16;
   const inner = W - ct * 2;
-  const push = (part: CutPart) => parts.push(part);
+  const push = (part: Omit<CutPart, 'grain'> & Partial<Pick<CutPart, 'grain'>>) => parts.push({ grain: 'none', ...part });
 
   push({ id: 'side', name: 'Боковина', material: 'ЛДСП 16', thickness: 16, width: D, height: H, qty: 2, edgeMm: H, kind: 'panel' });
   push({ id: 'top', name: 'Крыша / дно', material: 'ЛДСП 16', thickness: 16, width: inner, height: D, qty: 2, edgeMm: inner, kind: 'panel' });
@@ -106,55 +107,134 @@ export function buildCutList(module: CabinetModule, options: CutOptions = defaul
   const doorCount = parts.filter(part => part.id.startsWith('door-') || part.id === 'slide').reduce((sum, part) => sum + part.qty, 0);
   const drawerCount = parts.filter(part => part.id.startsWith('drawer-') && !part.id.startsWith('drawer-box')).reduce((sum, part) => sum + part.qty, 0);
   const shelfCount = parts.filter(part => part.id.startsWith('shelf-')).reduce((sum, part) => sum + part.qty, 0);
-  push({ id: 'confirmat', name: 'Конфирмат 7×50', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: panelCount * 4, edgeMm: 0, kind: 'hardware' });
-  push({ id: 'hinge', name: 'Петля накладная', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: doorCount * 2, edgeMm: 0, kind: 'hardware' });
-  push({ id: 'slide-run', name: 'Направляющие ящика', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: drawerCount * 2, edgeMm: 0, kind: 'hardware' });
-  push({ id: 'shelf-pin', name: 'Полкодержатель', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: shelfCount * 4, edgeMm: 0, kind: 'hardware' });
-  push({ id: 'handle', name: 'Ручка', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: doorCount + drawerCount, edgeMm: 0, kind: 'hardware' });
+  push({ id: 'confirmat', name: 'Конфирмат 7×50', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: panelCount * 4, edgeMm: 0, kind: 'hardware', grain: 'none' });
+  push({ id: 'hinge', name: 'Петля накладная', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: doorCount * 2, edgeMm: 0, kind: 'hardware', grain: 'none' });
+  push({ id: 'slide-run', name: 'Направляющие ящика', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: drawerCount * 2, edgeMm: 0, kind: 'hardware', grain: 'none' });
+  push({ id: 'shelf-pin', name: 'Полкодержатель', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: shelfCount * 4, edgeMm: 0, kind: 'hardware', grain: 'none' });
+  push({ id: 'handle', name: 'Ручка', material: 'Крепёж', thickness: 0, width: 0, height: 0, qty: doorCount + drawerCount, edgeMm: 0, kind: 'hardware', grain: 'none' });
+
+  // Текстура: у боковин/фасадов волокно вдоль высоты детали, у полок/царг —
+  // вдоль ширины; ДВП, короба, металл и крепёж без текстуры (можно поворачивать)
+  const grainRules: Array<[string, CutPart['grain']]> = [
+    ['drawer-box', 'none'],
+    ['side', 'height'],
+    ['door-', 'height'],
+    ['drawer-', 'height'],
+    ['slide', 'height'],
+    ['shelf-', 'width'],
+    ['support-', 'width'],
+    ['rail', 'width'],
+    ['top', 'width'],
+    ['plinth', 'width'],
+    ['counter', 'width'],
+  ];
+  for (const part of parts) {
+    part.grain = grainRules.find(([prefix]) => part.id.startsWith(prefix))?.[1] ?? 'none';
+  }
   return parts;
 }
 
-export type CutPlacement = { partId: string; sheet: number; x: number; y: number; w: number; h: number };
+export type CutPlacement = {
+  partId: string;
+  sheet: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotated: boolean;
+  grain: CutPart['grain'];
+};
 export type CutPack = { placements: CutPlacement[]; sheets: number; waste: number; oversized: CutPart[] };
 
+type FreeRect = { x: number; y: number; w: number; h: number };
+type Orientation = { w: number; h: number; rotated: boolean };
+
+function orientations(part: CutPart): Orientation[] {
+  // Текстура листа вдоль длины (X). Деталь с волокном вдоль высоты кладём
+  // высотой по X (поворот 90°), с волокном вдоль ширины — как есть.
+  if (part.grain === 'height') return [{ w: part.height, h: part.width, rotated: true }];
+  if (part.grain === 'width') return [{ w: part.width, h: part.height, rotated: false }];
+  return [
+    { w: part.width, h: part.height, rotated: false },
+    { w: part.height, h: part.width, rotated: true },
+  ];
+}
+
 export function packPanels(parts: CutPart[], sheetW = 2750, sheetH = 1850, kerf = 4): CutPack {
-  const rects: Array<{ partId: string; w: number; h: number }> = [];
+  const pieces: Array<{ partId: string; grain: CutPart['grain']; options: Orientation[] }> = [];
   const oversized: CutPart[] = [];
   for (const part of parts) {
     if (part.material !== 'ЛДСП 16') continue;
+    const options = orientations(part).filter(option => option.w <= sheetW && option.h <= sheetH);
+    if (options.length === 0) {
+      if (!oversized.some(candidate => candidate.id === part.id)) oversized.push(part);
+      continue;
+    }
     for (let index = 0; index < part.qty; index++) {
-      if (part.width > sheetW || part.height > sheetH) {
-        if (!oversized.some(candidate => candidate.id === part.id)) oversized.push(part);
-        continue;
-      }
-      rects.push({ partId: part.id, w: part.width, h: part.height });
+      pieces.push({ partId: part.id, grain: part.grain, options });
     }
   }
-  rects.sort((a, b) => b.h - a.h || b.w - a.w);
+  pieces.sort((a, b) => (b.options[0].w * b.options[0].h) - (a.options[0].w * a.options[0].h));
+
+  const sheetsFree: FreeRect[][] = [];
   const placements: CutPlacement[] = [];
-  let sheet = 0;
-  let x = 0;
-  let y = 0;
-  let rowH = 0;
   let usedArea = 0;
-  for (const rect of rects) {
-    if (x + rect.w > sheetW) {
-      x = 0;
-      y += rowH + kerf;
-      rowH = 0;
+
+  for (const piece of pieces) {
+    let best: { sheet: number; free: number; option: Orientation; score: number; tie: number } | null = null;
+    const consider = (sheet: number) => {
+      sheetsFree[sheet].forEach((free, freeIndex) => {
+        for (const option of piece.options) {
+          const ow = option.w + kerf;
+          const oh = option.h + kerf;
+          if (ow > free.w || oh > free.h) continue;
+          const score = free.w * free.h - ow * oh;
+          const tie = Math.min(free.w - ow, free.h - oh);
+          if (!best || score < best.score || (score === best.score && tie < best.tie)) {
+            best = { sheet, free: freeIndex, option, score, tie };
+          }
+        }
+      });
+    };
+    for (let sheet = 0; sheet < sheetsFree.length; sheet++) consider(sheet);
+    if (!best) {
+      sheetsFree.push([{ x: 0, y: 0, w: sheetW, h: sheetH }]);
+      consider(sheetsFree.length - 1);
     }
-    if (y + rect.h > sheetH) {
-      sheet += 1;
-      x = 0;
-      y = 0;
-      rowH = 0;
-    }
-    placements.push({ partId: rect.partId, sheet, x, y, w: rect.w, h: rect.h });
-    usedArea += rect.w * rect.h;
-    x += rect.w + kerf;
-    rowH = Math.max(rowH, rect.h);
+    if (!best) continue;
+    const choice = best as { sheet: number; free: number; option: Orientation; score: number; tie: number };
+    const free = sheetsFree[choice.sheet][choice.free];
+    const ow = choice.option.w + kerf;
+    const oh = choice.option.h + kerf;
+    placements.push({
+      partId: piece.partId,
+      sheet: choice.sheet,
+      x: free.x,
+      y: free.y,
+      w: choice.option.w,
+      h: choice.option.h,
+      rotated: choice.option.rotated,
+      grain: piece.grain,
+    });
+    usedArea += choice.option.w * choice.option.h;
+
+    // Гильотинный сплит: один сквозной рез делит свободный прямоугольник на два
+    const rightW = free.w - ow;
+    const bottomH = free.h - oh;
+    const vertical: FreeRect[] = [
+      { x: free.x + ow, y: free.y, w: rightW, h: free.h },
+      { x: free.x, y: free.y + oh, w: ow, h: bottomH },
+    ];
+    const horizontal: FreeRect[] = [
+      { x: free.x, y: free.y + oh, w: free.w, h: bottomH },
+      { x: free.x + ow, y: free.y, w: rightW, h: oh },
+    ];
+    const maxArea = (rects: FreeRect[]) => Math.max(...rects.map(rect => rect.w * rect.h));
+    const split = maxArea(vertical) >= maxArea(horizontal) ? vertical : horizontal;
+    sheetsFree[choice.sheet].splice(choice.free, 1, ...split.filter(rect => rect.w > 0 && rect.h > 0));
   }
-  const sheets = rects.length ? sheet + 1 : 0;
+
+  const sheets = sheetsFree.length;
   const waste = sheets ? Math.max(0, 1 - usedArea / (sheets * sheetW * sheetH)) : 0;
   return { placements, sheets, waste, oversized };
 }

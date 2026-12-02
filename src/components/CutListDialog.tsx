@@ -27,8 +27,8 @@ export default function CutListDialog({ module, onClose }: Props) {
 
   function downloadCsv() {
     const rows = [
-      ['Наименование', 'Материал', 'Толщина, мм', 'Ширина, мм', 'Высота, мм', 'Кол-во', 'Кромка, мм'],
-      ...panels.map(part => [part.name, part.material, String(part.thickness), String(part.width), String(part.height), String(part.qty), String(part.edgeMm)]),
+      ['Наименование', 'Материал', 'Толщина, мм', 'Ширина, мм', 'Высота, мм', 'Кол-во', 'Кромка, мм', 'Текстура'],
+      ...panels.map(part => [part.name, part.material, String(part.thickness), String(part.width), String(part.height), String(part.qty), String(part.edgeMm), part.grain === 'height' ? 'вдоль высоты' : part.grain === 'width' ? 'вдоль ширины' : 'без']),
       ...hardware.map(part => [part.name, part.material, '-', '-', '-', String(part.qty), '-']),
     ];
     const csv = rows.map(row => row.join(';')).join('\n');
@@ -75,18 +75,33 @@ export default function CutListDialog({ module, onClose }: Props) {
                 {pack.placements.filter(placement => placement.sheet === sheet).map((placement, index) => (
                   <g key={index}>
                     <rect x={placement.x} y={placement.y} width={placement.w} height={placement.h} fill="#c89b62" stroke="#8a6a3f" strokeWidth="6" />
+                    {placement.grain !== 'none' && [0.3, 0.5, 0.7].map(fraction => (
+                      <line
+                        key={fraction}
+                        x1={placement.x + 20}
+                        y1={placement.y + placement.h * fraction}
+                        x2={placement.x + placement.w - 20}
+                        y2={placement.y + placement.h * fraction}
+                        stroke="#a97e4b"
+                        strokeWidth="4"
+                      />
+                    ))}
                     <text x={placement.x + placement.w / 2} y={placement.y + placement.h / 2} textAnchor="middle" fontSize="70" fill="#4a351f">
-                      {placement.w}×{placement.h}
+                      {placement.w}×{placement.h}{placement.rotated ? ' ↻' : ''}
                     </text>
                   </g>
                 ))}
-                <text x="40" y="120" fontSize="90" fill="#8a6a3f">Лист {sheet + 1}</text>
+                <text x="40" y="120" fontSize="90" fill="#8a6a3f">Лист {sheet + 1} · текстура →</text>
               </svg>
             ))}
           </div>
+          <p className="wizard-note">
+            Гильотинная раскладка: каждый рез сквозной по свободному прямоугольнику. Текстура листа — вдоль длины (2750 мм);
+            детали с волокном вдоль высоты (боковины, фасады) повёрнуты автоматически (↻), безтекстурные — по лучшему размещению. Пропил 4 мм учтён.
+          </p>
           <table className="cutlist-table">
             <thead>
-              <tr><th>Деталь</th><th>Материал</th><th>Ш×В, мм</th><th>Кол.</th><th>Кромка</th></tr>
+              <tr><th>Деталь</th><th>Материал</th><th>Ш×В, мм</th><th>Кол.</th><th>Кромка</th><th>Текстура</th></tr>
             </thead>
             <tbody>
               {panels.map(part => (
@@ -96,6 +111,7 @@ export default function CutListDialog({ module, onClose }: Props) {
                   <td>{part.width}×{part.height}</td>
                   <td>{part.qty}</td>
                   <td>{part.edgeMm ? `${(part.edgeMm / 1000).toFixed(2)} м` : '—'}</td>
+                  <td>{part.grain === 'height' ? 'вдоль высоты' : part.grain === 'width' ? 'вдоль ширины' : 'без'}</td>
                 </tr>
               ))}
               {hardware.map(part => (
@@ -104,6 +120,7 @@ export default function CutListDialog({ module, onClose }: Props) {
                   <td>{part.material}</td>
                   <td>—</td>
                   <td>{part.qty}</td>
+                  <td>—</td>
                   <td>—</td>
                 </tr>
               ))}

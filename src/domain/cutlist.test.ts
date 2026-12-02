@@ -44,6 +44,51 @@ describe('furniture cut list', () => {
     }
   });
 
+  it('aligns textured parts with the sheet grain and rotates only grain-free ones', () => {
+    const parts = buildCutList(createCabinetModule('base'));
+    const pack = packPanels(parts);
+    const side = parts.find(part => part.id === 'side')!;
+    const sidePlacements = pack.placements.filter(placement => placement.partId === 'side');
+    expect(sidePlacements.length).toBe(side.qty);
+    for (const placement of sidePlacements) {
+      expect(placement.w).toBe(side.height);
+      expect(placement.h).toBe(side.width);
+      expect(placement.rotated).toBe(true);
+    }
+    const shelf = parts.find(part => part.id.startsWith('shelf-'))!;
+    for (const placement of pack.placements.filter(placement => placement.partId === shelf.id)) {
+      expect(placement.w).toBe(shelf.width);
+      expect(placement.rotated).toBe(false);
+    }
+  });
+
+  it('produces a guillotine-separable layout on every sheet', () => {
+    const pack = packPanels(buildCutList(createCabinetModule('slide')));
+    const separable = (rects: Array<{ x: number; y: number; w: number; h: number }>): boolean => {
+      if (rects.length <= 1) return true;
+      const xs = [...new Set(rects.map(rect => rect.x + rect.w))];
+      for (const x of xs) {
+        const left = rects.filter(rect => rect.x + rect.w <= x);
+        const right = rects.filter(rect => rect.x >= x);
+        if (left.length && right.length && left.length + right.length === rects.length) {
+          if (separable(left) && separable(right)) return true;
+        }
+      }
+      const ys = [...new Set(rects.map(rect => rect.y + rect.h))];
+      for (const y of ys) {
+        const top = rects.filter(rect => rect.y + rect.h <= y);
+        const bottom = rects.filter(rect => rect.y >= y);
+        if (top.length && bottom.length && top.length + bottom.length === rects.length) {
+          if (separable(top) && separable(bottom)) return true;
+        }
+      }
+      return false;
+    };
+    for (let sheet = 0; sheet < pack.sheets; sheet++) {
+      expect(separable(pack.placements.filter(placement => placement.sheet === sheet))).toBe(true);
+    }
+  });
+
   it('derives a box-furniture module from a placed wardrobe', () => {
     const item: Item = {
       id: 'w', kind: 'wardrobe', x: 0, y: 0, w: 1.2, h: 0.6, rot: 0, z0: 0, z1: 2.0, label: 'Шкаф', watt: 0,
