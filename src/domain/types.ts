@@ -23,6 +23,7 @@ export type Opening = {
   side?: number;
   hinge?: 'a' | 'b';
   gap?: number;
+  label?: string;
   extra?: Record<string, unknown>;
 };
 

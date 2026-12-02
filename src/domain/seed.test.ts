@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calculateElectrical } from './electrical';
+import { checkPassages } from './passages';
 import { findClashes } from './placement';
 import { validateProject } from './schema';
 import { createStarterProject } from './seed';
@@ -35,6 +36,14 @@ describe('designer starter project', () => {
     const project = createStarterProject();
     for (const floor of project.floors) {
       expect(findClashes(floor)).toEqual([]);
+    }
+  });
+
+  it('keeps door swing zones clear and no blocked doors in the demo', () => {
+    const project = createStarterProject();
+    for (const floor of project.floors) {
+      const findings = checkPassages(floor);
+      expect(findings.filter(finding => finding.severity === 'fail')).toEqual([]);
     }
   });
 });

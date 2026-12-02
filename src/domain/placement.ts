@@ -27,6 +27,7 @@ export type ItemPlacement = {
   ok: boolean;
   magnet: boolean;
   surfaceId?: string;
+  unlocked?: boolean;
 };
 
 function collidesWithWall(floor: Pick<Floor, 'walls'>, item: Item, x: number, y: number, rot: number) {
@@ -147,6 +148,23 @@ export function resolveItemMove(
   options: Partial<PlacementOptions> = {},
 ): ItemPlacement {
   const settings = { ...defaultPlacementOptions, ...options };
+  // Предмет уже стоит неверно (например, после поворота залез на соседа):
+  // не блокируем тягу — следуем за курсором, чтобы конфликт можно было исправить
+  const currentInvalid = collidesWithWall(floor, item, item.x, item.y, item.rot)
+    || collidesWithItem(floor, item, item.x, item.y, item.rot);
+  if (currentInvalid) {
+    const ok = !collidesWithWall(floor, item, position.x, position.y, item.rot)
+      && !collidesWithItem(floor, item, position.x, position.y, item.rot);
+    return {
+      x: position.x,
+      y: position.y,
+      rot: item.rot,
+      ok,
+      magnet: false,
+      unlocked: true,
+      surfaceId: ok ? findSurface(floor, item, position.x, position.y) : undefined,
+    };
+  }
   const magnet = magnetPosition(floor, item, position.x, position.y, settings);
   let x = magnet?.x ?? position.x;
   let y = magnet?.y ?? position.y;

@@ -922,8 +922,10 @@ export default function Plan2D({
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
       const result = resolveItemMove(floor, item, { x, y }, placementOptions);
-      setPlacementMessage(result.ok ? '' : 'Перемещение заблокировано: столкновение со стеной или предметом');
-      if (result.ok) {
+      setPlacementMessage(result.ok ? '' : result.unlocked
+        ? 'Конфликт со стеной или предметом — отпустите в свободном месте'
+        : 'Перемещение заблокировано: столкновение со стеной или предметом');
+      if (result.ok || result.unlocked) {
         const dx = result.x - item.x;
         const dy = result.y - item.y;
         onChange(current => ({
@@ -1000,7 +1002,7 @@ export default function Plan2D({
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
       const result = resolveItemMove(floor, item, { x, y }, placementOptions);
-      if (!result.ok) {
+      if (!result.ok && !result.unlocked) {
         setPlacementMessage('Перемещение заблокировано: столкновение со стеной или предметом');
         return;
       }

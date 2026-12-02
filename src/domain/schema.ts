@@ -24,6 +24,7 @@ export const openingSchema = z.object({
   sill: finite.nonnegative(),
   side: finite.optional(),
   hinge: z.enum(['a', 'b']).optional(),
+  label: z.string().optional(),
   gap: finite.nonnegative().optional(),
   extra: extraSchema,
 }).strict();

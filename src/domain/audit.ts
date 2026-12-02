@@ -1,4 +1,5 @@
 import { buildRooms, polygonsIntersect, rectPolygon, roomAt } from './geometry';
+import { checkPassages, passageNorms } from './passages';
 import type { Circuit, Floor, Item, Node } from './types';
 import type { ElectricalCalculation } from './electrical';
 import type { WaterCalculation } from './water';
@@ -403,6 +404,22 @@ export function auditProject(
     outletRows,
     ['Добавьте розетки в помещения с дефицитом'],
     ['СП 256 п. 15.2'],
+  );
+
+  const passages = checkPassages(floor);
+  add(
+    'Эргономика',
+    'Проходы и зоны дверей',
+    passages.some(finding => finding.severity === 'fail') ? 'fail' : passages.length ? 'warn' : 'pass',
+    passages.length ? `${passages.length} замечаний` : 'проходы свободны',
+    `СП 54.13330.2022 / СНиП 31-01-2003: проход ≥${Math.round(passageNorms.min * 100)} см; комфорт ${Math.round(passageNorms.comfort * 100)} см; между мебелью ≥${Math.round(passageNorms.between * 100)} см; зона открывания двери свободна`,
+    passages.map(finding => ({
+      label: finding.message,
+      value: finding.kind === 'swing' ? 'зона двери' : finding.kind === 'gap' ? 'узкий проход' : 'нет прохода',
+      status: finding.severity,
+    })),
+    ['Отодвиньте мебель из проходов и зоны открывания дверей', 'Проверьте магистральные проходы 120 см'],
+    ['СП 54.13330.2022', 'СНиП 31-01-2003'],
   );
 
   return findings;

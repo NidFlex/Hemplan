@@ -84,7 +84,8 @@ function mapOpening(value: unknown, index: number): Opening {
     side: typeof source.side === 'number' ? source.side : undefined,
     hinge: source.hinge === 'b' ? 'b' : source.hinge === 'a' ? 'a' : undefined,
     gap: typeof source.gap === 'number' ? Math.max(0, source.gap) : undefined,
-    extra: extras(source, ['id', 'wallId', 'wall', 'type', 'offset', 'off', 'width', 'w', 'height', 'h', 'sill', 'side', 'hinge', 'gap', 'extra']),
+    label: typeof source.label === 'string' ? source.label : undefined,
+    extra: extras(source, ['id', 'wallId', 'wall', 'type', 'offset', 'off', 'width', 'w', 'height', 'h', 'sill', 'side', 'hinge', 'gap', 'label', 'extra']),
   };
 }
 

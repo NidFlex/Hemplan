@@ -54,6 +54,30 @@ describe('placement physics', () => {
   });
 });
 
+describe('unlocking movement of an already invalid item', () => {
+  it('follows the pointer when the item currently overlaps, so the conflict can be fixed', () => {
+    const sofa = item('sofa', { x: 1, y: 1 });
+    const blocking = item('other', { x: 1.5, y: 1 });
+    const floorWithConflict = floor([], [sofa, blocking]);
+    const result = resolveItemMove(floorWithConflict, sofa, { x: 3, y: 3 }, { magnet: false });
+    expect(result.unlocked).toBe(true);
+    expect(result).toMatchObject({ x: 3, y: 3, ok: true });
+    const stillBad = resolveItemMove(floorWithConflict, sofa, { x: 1.6, y: 1 }, { magnet: false });
+    expect(stillBad.unlocked).toBe(true);
+    expect(stillBad.ok).toBe(false);
+    expect(stillBad.x).toBe(1.6);
+  });
+
+  it('keeps normal locking for a valid item', () => {
+    const sofa = item('sofa', { x: 1, y: 1 });
+    const blocking = item('other', { x: 3, y: 1 });
+    const result = resolveItemMove(floor([], [sofa, blocking]), sofa, { x: 3, y: 1 }, { magnet: false });
+    expect(result.unlocked).toBeUndefined();
+    expect(result.ok).toBe(false);
+    expect(result.x).toBe(1);
+  });
+});
+
 describe('wall mounting for electrical nodes', () => {
   it('snaps a node near a wall onto its face and keeps far points free', () => {
     const walls = [wall];
