@@ -1619,7 +1619,7 @@ export default function Plan2D({
         })}
 
         {floor.nodes.filter(node => node.controls?.length).map(switchNode => (
-          <g key={`ctrl-${switchNode.id}`} data-system="elec" pointerEvents="none">
+          <g key={`ctrl-${switchNode.id}`} data-system="lighting" pointerEvents="none">
             {(switchNode.controls ?? []).map(lightId => {
               const light = floor.nodes.find(candidate => candidate.id === lightId);
               if (!light) return null;
@@ -1643,7 +1643,13 @@ export default function Plan2D({
           const color = markerColor(node);
           const feed = node.feedId ? floor.nodes.find(candidate => candidate.id === node.feedId) : undefined;
           return (
-            <g key={node.id} data-kind="node" data-id={node.id} data-system="elec">
+            <g
+              key={node.id}
+              data-kind="node"
+              data-id={node.id}
+              data-system={['light', 'spot', 'led', 'sensor', 'switch', 'pass'].includes(node.kind) ? 'lighting'
+                : ['outlet', 'outlet_hi', 'outlet380', 'usb', 'smart', 'rj45', 'tv', 'hdmi'].includes(node.kind) ? 'sockets' : 'elec'}
+            >
               {nodeSymbol(node, color)}
               {node.count > 1 && (
                 <>
@@ -1966,6 +1972,8 @@ export default function Plan2D({
           </div>
         )}
         <button type="button" title="План электрики с высотами установки розеток и выключателей, без мебели" onClick={() => onPrintSheet('elec')}>Электрика · PDF</button>
+        <button type="button" title="Лист освещения: группы выключатель→светильники пунктиром, h=900" onClick={() => onPrintSheet('lighting')}>Освещение · PDF</button>
+        <button type="button" title="Лист розеток: высоты установки, рамки и посты" onClick={() => onPrintSheet('sockets')}>Розетки · PDF</button>
         <button type="button" title="План водоснабжения и канализации с высотами" onClick={() => onPrintSheet('water')}>Вода и канализация · PDF</button>
         <button type="button" title="План вентиляции с высотами и воздухообменом" onClick={() => onPrintSheet('vent')}>Вентиляция · PDF</button>
       </div>

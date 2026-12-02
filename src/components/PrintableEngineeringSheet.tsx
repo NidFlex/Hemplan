@@ -159,9 +159,15 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
               </table>
             </section>
           ))}
+          <section className="sheet-report-block">
+            <h2>Примечания</h2>
+            <ol className="sheet-notes">
+              {data.notes.map(note => <li key={note}>{note}</li>)}
+            </ol>
+          </section>
           <footer className="sheet-stamp">
             <div><span>Проект</span><strong>{data.projectName}</strong></div>
-            <div><span>Раздел</span><strong>{data.system.toUpperCase()}</strong></div>
+            <div><span>Раздел</span><strong>{{ elec: 'ЭМ', water: 'ВК', vent: 'ОВ', lighting: 'Освещение', sockets: 'Розетки' }[data.system]}</strong></div>
             <div><span>Этаж / отметка</span><strong>{data.floorLevel} / {data.elevation.toFixed(2)} м</strong></div>
             <div><span>Разработал</span><strong>________________</strong></div>
             <div><span>Проверил</span><strong>________________</strong></div>

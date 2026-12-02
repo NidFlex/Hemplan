@@ -5,7 +5,11 @@ import type { VentilationCalculation } from './ventilation';
 import type { WaterCalculation } from './water';
 import type { Floor } from './types';
 
-export type PrintSystem = 'elec' | 'water' | 'vent';
+export type PrintSystem = 'elec' | 'water' | 'vent' | 'lighting' | 'sockets';
+
+export const lightKinds = ['light', 'spot', 'led', 'sensor'];
+export const switchKinds = ['switch', 'pass'];
+export const socketKinds = ['outlet', 'outlet_hi', 'outlet380', 'usb', 'smart', 'rj45', 'tv', 'hdmi'];
 export type PrintSheetTable = { title: string; headers: string[]; rows: string[][] };
 export type PrintSheetMetric = { label: string; value: string };
 export type PrintSheetHeightRow = { name: string; level: string; quantity: string };
@@ -21,6 +25,7 @@ export type PrintSheetData = {
   metrics: PrintSheetMetric[];
   tables: PrintSheetTable[];
   heights: PrintSheetHeightRow[];
+  notes: string[];
 };
 
 type Calculations = {
@@ -36,6 +41,18 @@ function heightRows(floor: Floor, system: PrintSystem): PrintSheetHeightRow[] {
   const rows: PrintSheetHeightRow[] = [];
   if (system === 'elec') {
     floor.nodes.forEach(node => rows.push({
+      name: node.label || node.kind,
+      level: `${numberText(node.h)} м`,
+      quantity: String(node.count || 1),
+    }));
+  } else if (system === 'lighting') {
+    floor.nodes.filter(node => [...lightKinds, ...switchKinds].includes(node.kind)).forEach(node => rows.push({
+      name: node.label || node.kind,
+      level: `${numberText(node.h)} м`,
+      quantity: String(node.count || 1),
+    }));
+  } else if (system === 'sockets') {
+    floor.nodes.filter(node => socketKinds.includes(node.kind)).forEach(node => rows.push({
       name: node.label || node.kind,
       level: `${numberText(node.h)} м`,
       quantity: String(node.count || 1),
@@ -135,6 +152,39 @@ export function createPrintSheetData(
         result.drainDiameter ? numberText(result.drainDrop, 2) : '—',
       ]),
     }];
+  } else if (system === 'lighting') {
+    const lights = floor.nodes.filter(node => lightKinds.includes(node.kind));
+    const switches = floor.nodes.filter(node => switchKinds.includes(node.kind));
+    const groups = switches.filter(node => node.controls?.length);
+    title = 'Освещение: группы выключателей и светильники';
+    metrics = [
+      { label: 'Светильников', value: String(lights.reduce((sum, node) => sum + (node.count || 1), 0)) },
+      { label: 'Выключателей', value: String(switches.reduce((sum, node) => sum + (node.count || 1), 0)) },
+      { label: 'Групп освещения', value: String(groups.length) },
+    ];
+    tables = [{
+      title: 'Группы освещения (выключатель → светильники)',
+      headers: ['Выключатель', 'Высота, м', 'Светильники группы'],
+      rows: switches.map(node => [
+        node.label || node.kind,
+        numberText(node.h),
+        (node.controls ?? []).map(id => floor.nodes.find(candidate => candidate.id === id)?.label ?? id).join(', ') || '—',
+      ]),
+    }];
+  } else if (system === 'sockets') {
+    const sockets = floor.nodes.filter(node => socketKinds.includes(node.kind));
+    const frames = frameSchedule(floor.nodes);
+    title = 'Розетки: высоты установки и рамки';
+    metrics = [
+      { label: 'Розеток и механизмов', value: String(sockets.reduce((sum, node) => sum + (node.count || 1), 0)) },
+      { label: 'Рамок', value: String(frames.reduce((sum, frame) => sum + frame.qty, 0)) },
+      { label: 'Слаботочных точек', value: String(sockets.filter(node => ['rj45', 'tv', 'hdmi'].includes(node.kind)).reduce((sum, node) => sum + (node.count || 1), 0)) },
+    ];
+    tables = [{
+      title: 'Рамки и посты (блоки механизмов)',
+      headers: ['Рамка', 'Кол-во, шт'],
+      rows: frames.map(frame => [`${frame.posts} пост${frame.posts === 1 ? '' : frame.posts < 5 ? 'а' : 'ов'}`, String(frame.qty)]),
+    }];
   } else {
     const calculation = calculations.ventilation;
     if (!calculation) throw new RangeError('Расчёт ОВ недоступен: исправьте ошибки входных данных.');
@@ -183,7 +233,7 @@ export function createPrintSheetData(
       },
     ];
   }
-  if (system === 'elec') {
+  if (system === 'elec' || system === 'sockets') {
     tables.push({
       title: 'Рамки и посты (блоки механизмов)',
       headers: ['Рамка', 'Кол-во, шт'],
@@ -193,6 +243,20 @@ export function createPrintSheetData(
   tables = [explication, ...tables];
   const heights = heightRows(floor, system);
   if (!heights.length) heights.push({ name: 'Инженерные точки и трассы не заданы', level: '—', quantity: '—' });
+  const notes = [
+    'Все размеры даны от уровня чистого пола.',
+    'Привязки даны по центру одиночных механизмов, групп розеток и блоков с выключателями.',
+    'Точное расположение механизмов определяется после перепланировки и выравнивания стен; отступ от оси угла стены — не менее 150 мм.',
+    'Подводки выполнить скрыто.',
+  ];
+  if (system === 'elec' || system === 'sockets') {
+    notes.push('Высота расположения розеток h=300 мм от уровня чистого пола, если не указано иное.');
+    notes.push('Расположение розеток на кухне дополнительно уточнить после заказа кухонного гарнитура.');
+  }
+  if (system === 'lighting') {
+    notes.push('Высота расположения всех выключателей h=900 мм, если не указано иное.');
+    notes.push('Группы освещения показаны пунктиром от выключателя к светильникам; место расположения люстры согласовать с точкой крепления люстры.');
+  }
   return {
     projectName,
     floorName: floor.name,
@@ -204,12 +268,13 @@ export function createPrintSheetData(
     metrics,
     tables,
     heights,
+    notes,
   };
 }
 
 export { printSheetLegend, type LegendEntry } from './legend';
 
-export type PrintNodeMark = { id: string; x: number; y: number; h: number };
+export type PrintNodeMark = { id: string; x: number; y: number; h: number; kind: string };
 
 export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem, nodes: PrintNodeMark[] = []): string {
   const clone = svg.cloneNode(true) as SVGSVGElement;
@@ -220,23 +285,31 @@ export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem, nodes:
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('width', '1400');
   clone.setAttribute('height', String(Math.round(1400 * viewBox.height / viewBox.width)));
+  const keepSystems = system === 'elec' ? ['elec', 'lighting', 'sockets'] : [system];
   clone.querySelectorAll<SVGElement>('[data-system]').forEach(element => {
-    if (element.getAttribute('data-system') !== system) element.remove();
+    if (!keepSystems.includes(element.getAttribute('data-system') ?? '')) element.remove();
   });
   clone.querySelectorAll<SVGElement>('[data-resize-corner]').forEach(element => element.remove());
   if (system === 'elec') {
     // На листе электрики мебель не нужна: только контур, узлы и трассы
     clone.querySelectorAll<SVGElement>('[data-kind="item"]').forEach(element => element.remove());
-    for (const node of nodes) {
-      const mark = clone.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'text');
-      mark.setAttribute('x', String(node.x + 0.1));
-      mark.setAttribute('y', String(node.y - 0.12));
-      mark.setAttribute('font-size', '0.085');
-      mark.setAttribute('fill', '#596579');
-      mark.setAttribute('font-family', 'monospace');
-      mark.textContent = `h=${node.h.toFixed(2)}`;
-      clone.appendChild(mark);
-    }
+  }
+  const marked = system === 'elec'
+    ? nodes
+    : system === 'sockets'
+      ? nodes.filter(node => socketKinds.includes(node.kind))
+      : system === 'lighting'
+        ? nodes.filter(node => [...lightKinds, ...switchKinds].includes(node.kind))
+        : [];
+  for (const node of marked) {
+    const mark = clone.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'text');
+    mark.setAttribute('x', String(node.x + 0.1));
+    mark.setAttribute('y', String(node.y - 0.12));
+    mark.setAttribute('font-size', '0.085');
+    mark.setAttribute('fill', '#596579');
+    mark.setAttribute('font-family', 'monospace');
+    mark.textContent = `h=${node.h.toFixed(2)}`;
+    clone.appendChild(mark);
   }
   clone.querySelectorAll<SVGElement>('[fill="#0b121e"], [fill="#111b2a"], [fill="#101825"]').forEach(element => {
     element.setAttribute('fill', element.getAttribute('fill') === '#0b121e' ? '#ffffff' : '#f5f7fa');

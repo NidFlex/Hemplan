@@ -18,7 +18,7 @@ const byLabel = (label: string): LegendEntry => {
   return entry;
 };
 
-export function printSheetLegend(system: 'elec' | 'water' | 'vent'): LegendEntry[] {
+export function printSheetLegend(system: 'elec' | 'water' | 'vent' | 'lighting' | 'sockets'): LegendEntry[] {
   const trunk = byLabel('Магистрали');
   const conflict = byLabel('Конфликт / нет питания');
   const rows: LegendEntry[] = [
@@ -38,10 +38,22 @@ export function printSheetLegend(system: 'elec' | 'water' | 'vent'): LegendEntry
       byLabel('Канализация'),
       { ...trunk, label: 'Магистрали ВК' },
     );
-  } else {
+  } else if (system === 'vent') {
     rows.push(
       byLabel('Вентиляция'),
       { ...trunk, label: 'Магистрали ОВ' },
+    );
+  } else if (system === 'lighting') {
+    rows.push(
+      byLabel('Освещение'),
+      { color: '#ff5d7a', label: 'Группа выключатель → светильники (пунктир)' },
+    );
+  } else {
+    rows.push(
+      byLabel('Розетки 220 В'),
+      byLabel('Силовые 380 В'),
+      byLabel('Слаботочка'),
+      { color: '#8290a5', label: 'Рамки и посты (блоки механизмов)' },
     );
   }
   rows.push(conflict);

@@ -44,7 +44,8 @@ describe('project audit', () => {
     );
 
     expect(findings.map(finding => finding.title)).toContain('Связность сети');
-    expect(findings).toHaveLength(15);
+    expect(findings.map(finding => finding.title)).toContain('Проходы и зоны дверей');
+    expect(findings).toHaveLength(16);
     expect(findings.find(finding => finding.title === 'Связность сети')?.status).toBe('fail');
     expect(findings.find(finding => finding.title === 'Насыщенность розетками')?.status).toBe('warn');
   });

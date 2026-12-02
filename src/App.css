@@ -487,6 +487,7 @@
 .sheet-table thead th { background: #e9edf2; color: #263243; font-weight: 600; }
 .sheet-height-table { font-size: 6.5pt; }
 .sheet-height-table th, .sheet-height-table td { padding: 1mm; }
+.sheet-notes { margin: 0; padding-left: 5mm; display: grid; gap: 1mm; color: #3e4b5c; font-size: 7pt; }
 .sheet-legend { margin: 0; padding: 0; display: grid; gap: 1.2mm; list-style: none; color: #3e4b5c; font-size: 7pt; }
 .sheet-legend li { display: flex; align-items: center; gap: 2mm; }
 .legend-mark { width: 7mm; height: 0; display: inline-block; border-top: 1mm solid #627186; print-color-adjust: exact; -webkit-print-color-adjust: exact; }

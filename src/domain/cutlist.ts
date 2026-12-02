@@ -170,6 +170,7 @@ function assignEdgesAndHoles(parts: CutPart[], module: CabinetModule) {
     }
   }
   for (const part of parts) {
+    if (part.kind === 'hardware') continue;
     const { width: w, height: h } = part;
     const frontFour = (): EdgeSpec[] => (['top', 'bottom', 'left', 'right'] as const).map(side => ({
       side,

@@ -18,7 +18,7 @@ describe('project floor and variant workflows', () => {
     const blankFloor = blank.project.floors[blank.project.floors.length - 1];
     const copiedFloor = copied.project.floors[copied.project.floors.length - 1];
     expect(blankFloor).toMatchObject({
-      id: blank.floorId, level: 2, elevation: 6, walls: expect.arrayContaining([expect.any(Object)]),
+      id: blank.floorId, level: 1, elevation: 3, walls: expect.arrayContaining([expect.any(Object)]),
       items: [], nodes: [], openings: [],
     });
     expect(copiedFloor).toMatchObject({
@@ -29,7 +29,8 @@ describe('project floor and variant workflows', () => {
   });
 
   it('renames floors and prevents removing the final remaining floor', () => {
-    const project = createStarterProject();
+    const base = createStarterProject();
+    const project = addProjectFloor(base, base.floors[0], false).project;
     const renamed = renameProjectFloor(project, project.floors[0].id, '  Мансарда  ');
     expect(renamed.floors[0].name).toBe('Мансарда');
     expect(() => renameProjectFloor(project, project.floors[0].id, '  ')).toThrow('не может быть пустым');
@@ -39,7 +40,8 @@ describe('project floor and variant workflows', () => {
   });
 
   it('restores a full-project variant snapshot without retaining later mutations', () => {
-    const project = createStarterProject();
+    const base = createStarterProject();
+    const project = addProjectFloor(base, base.floors[0], false).project;
     const snapshot = saveProjectVariant(project, 'A', '2026-11-29T12:00:00.000Z');
     const changed = {
       ...snapshot,
