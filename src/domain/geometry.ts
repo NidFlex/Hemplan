@@ -223,6 +223,9 @@ export function buildRooms(floor: Pick<Floor, 'walls' | 'openings' | 'roomNames'
   for (const opening of floor.openings) {
     const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
     if (!wall || wall.kind === 'ext') continue;
+    // Двери и купе — границы помещений: попоточные расчёты (ОВ, тепловая карта,
+    // подписи) требуют отдельных комнат; v43 связывал комнаты через двери
+    if (opening.type === 'door' || opening.type === 'slide') continue;
     const frame = wallFrame(wall);
     const center = { x: wall.a.x + frame.ux * opening.offset, y: wall.a.y + frame.uy * opening.offset };
     const halfWidth = opening.width / 2;

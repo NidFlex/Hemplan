@@ -12,6 +12,14 @@ describe('starter project', () => {
     expect(project.name).toContain('96 м²');
     expect(project.floors).toHaveLength(2);
     expect(validateProject(JSON.parse(JSON.stringify(project)))).toEqual(project);
+    project.floors.forEach((floor, index) => {
+      expect(Object.values(floor.roomNames)).toEqual(expect.arrayContaining(
+        index === 0 ? ['Кухня', 'Санузел', 'Коридор', 'Гостиная'] : ['Кабинет', 'Санузел', 'Коридор', 'Спальня'],
+      ));
+      for (const node of floor.nodes.filter(candidate => candidate.kind !== 'panel')) {
+        expect(floor.links.some(link => link.toId === node.id)).toBe(true);
+      }
+    });
     for (const floor of project.floors) {
       expect(floor.items.length).toBeGreaterThan(0);
       expect(floor.nodes.some(node => node.kind === 'panel')).toBe(true);

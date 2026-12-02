@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useStore } from './state/store';
+import { useStore, type Tool } from './state/store';
+import HelpOverlay from './components/HelpOverlay';
 import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
 import CatalogPanel from './components/CatalogPanel';
@@ -142,6 +143,22 @@ export default function App() {
   } = useStore();
 
   const [gridStep, setGridStep] = useState(0.05);
+  const [helpOpen, setHelpOpen] = useState(() => {
+    try {
+      return localStorage.getItem('electroplan.helpSeen') !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  function closeHelp() {
+    setHelpOpen(false);
+    try {
+      localStorage.setItem('electroplan.helpSeen', '1');
+    } catch {
+      // localStorage недоступен (приватный режим) — справку просто закрываем
+    }
+  }
 
   const floor = project?.floors.find(candidate => candidate.id === floorId) ?? project?.floors[0];
   const projectCircuits = project?.circuits;
@@ -265,22 +282,43 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
       const isMac = typeof navigator !== 'undefined' && /MAC/i.test(navigator.platform);
       const ctrlOrCmd = isMac ? event.metaKey : event.ctrlKey;
-      if (!ctrlOrCmd) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (event.key === 'z' && !event.shiftKey) {
-        event.preventDefault();
-        undo();
-      } else if ((event.key === 'z' && event.shiftKey) || event.key === 'y') {
-        event.preventDefault();
-        redo();
+      if (ctrlOrCmd) {
+        if (event.key === 'z' && !event.shiftKey) {
+          event.preventDefault();
+          undo();
+        } else if ((event.key === 'z' && event.shiftKey) || event.key === 'y') {
+          event.preventDefault();
+          redo();
+        } else if ((event.key === 'd' || event.key === 'D') && selected?.kind === 'item' && floor) {
+          event.preventDefault();
+          const source = floor.items.find(item => item.id === selected.id);
+          if (source) {
+            const copy = { ...source, id: `${source.kind}-${crypto.randomUUID()}`, x: source.x + 0.25, y: source.y + 0.25, hostId: undefined };
+            updateFloor(current => ({ ...current, items: [...current.items, copy] }));
+            select({ kind: 'item', id: copy.id });
+          }
+        }
+        return;
+      }
+      const toolByKey: Record<string, Tool> = { v: 'select', w: 'wall', r: 'room', c: 'poly', x: 'delete', m: 'measure' };
+      const nextTool = toolByKey[event.key.toLowerCase()];
+      if (nextTool) {
+        setTool(nextTool);
+        return;
+      }
+      if (event.key === '1') setPlanView('2d');
+      else if (event.key === '2') {
+        cancelCatalogPlacement();
+        setPlanView('3d');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo]);
+  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement]);
 
   async function importFile(file?: File) {
     if (!file) return;
@@ -448,21 +486,22 @@ export default function App() {
                   </div>
                   <div className="editor-tools" role="toolbar" aria-label="Инструменты плана">
                     <div className="plan-view-toggle" role="group" aria-label="Вид плана">
-                      <button type="button" aria-pressed={planView === '2d'} onClick={() => setPlanView('2d')}>2D план</button>
-                      <button type="button" aria-pressed={planView === '3d'} onClick={() => { cancelCatalogPlacement(); setPlanView('3d'); }}>3D</button>
+                      <button type="button" aria-pressed={planView === '2d'} title="Клавиша 1" onClick={() => setPlanView('2d')}>2D план</button>
+                      <button type="button" aria-pressed={planView === '3d'} title="Клавиша 2" onClick={() => { cancelCatalogPlacement(); setPlanView('3d'); }}>3D</button>
                     </div>
                     {planView === '2d' ? (
                       <>
-                        <button className={tool === 'select' ? 'active' : ''} type="button" onClick={() => setTool('select')}>Выбор</button>
-                        <button className={tool === 'wall' ? 'active' : ''} type="button" onClick={() => setTool('wall')}>Стена</button>
-                        <button className={tool === 'room' ? 'active' : ''} type="button" onClick={() => setTool('room')}>Комната</button>
-                        <button className={tool === 'poly' ? 'active' : ''} type="button" onClick={() => setTool('poly')}>Контур</button>
-                        <button className={tool === 'contour' ? 'active' : ''} type="button" onClick={() => setTool('contour')}>Цепь стен</button>
-                        <button className={tool === 'measure' ? 'active' : ''} type="button" onClick={() => setTool('measure')}>Рулетка</button>
-                        <button className={tool === 'delete' ? 'active' : ''} type="button" onClick={() => setTool('delete')}>Снос</button>
-                        <button className={tool === 'route' ? 'active' : ''} type="button" onClick={() => setTool('route')}>Трассы</button>
-                        <button className={tool === 'trunk' ? 'active' : ''} type="button" onClick={() => setTool('trunk')}>Магистрали</button>
-                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} onClick={() => setCatalogOpen(!catalogOpen)}>Каталог</button>
+                        <button className={tool === 'select' ? 'active' : ''} type="button" title="V · тяга объектов, угловые квадраты меняют размер" onClick={() => setTool('select')}>Выбор</button>
+                        <button className={tool === 'wall' ? 'active' : ''} type="button" title="W · зажмите и протяните ортогональную стену" onClick={() => setTool('wall')}>Стена</button>
+                        <button className={tool === 'room' ? 'active' : ''} type="button" title="R · клики по углам комнаты, Enter завершает" onClick={() => setTool('room')}>Комната</button>
+                        <button className={tool === 'poly' ? 'active' : ''} type="button" title="C · свой контур-призма, Enter замыкает" onClick={() => setTool('poly')}>Контур</button>
+                        <button className={tool === 'contour' ? 'active' : ''} type="button" title="Цепочка стен кликами, Enter завершает" onClick={() => setTool('contour')}>Цепь стен</button>
+                        <button className={tool === 'measure' ? 'active' : ''} type="button" title="M · два клика — расстояние" onClick={() => setTool('measure')}>Рулетка</button>
+                        <button className={tool === 'delete' ? 'active' : ''} type="button" title="X · клик по объекту удаляет его" onClick={() => setTool('delete')}>Снос</button>
+                        <button className={tool === 'route' ? 'active' : ''} type="button" title="Тяните участок или колено трассы, клик рядом добавляет колено" onClick={() => setTool('route')}>Трассы</button>
+                        <button className={tool === 'trunk' ? 'active' : ''} type="button" title="Клик по пучку — уровень и состав магистрали" onClick={() => setTool('trunk')}>Магистрали</button>
+                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}>Каталог</button>
+                        <button type="button" title="Справка, обучение и горячие клавиши" onClick={() => setHelpOpen(true)}>Обучение</button>
 
                         <div className="tool-separator" />
 
@@ -574,6 +613,7 @@ export default function App() {
                   ) : (
                     <Plan3D
                       floor={floor}
+                      circuits={project.circuits}
                       selected={selected}
                       routeHeight={routeHeight}
                       settings={project.settings}
@@ -984,6 +1024,8 @@ export default function App() {
           onClose={() => setPrintSheet(null)}
         />
       )}
+
+      {helpOpen && <HelpOverlay onClose={closeHelp} />}
     </main>
   );
 }

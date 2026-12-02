@@ -5,6 +5,7 @@ import { shade } from '../domain/color';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { findClashes, resolveItemMove, type PlacementOptions } from '../domain/placement';
 import { createOrthogonalRouter } from '../domain/routing';
+import { linkColor } from '../domain/network';
 import { placeCatalogEntry, type CatalogEntry } from '../domain/catalog';
 import { areTrunksParallel, detachTrunkMember, findTrunkTap } from '../domain/trunks';
 import {
@@ -35,6 +36,7 @@ export type Selection =
 type Gesture =
   | { kind: 'pan'; x: number; y: number; centerX: number; centerY: number }
   | { kind: 'move-item'; id: string; start: Pt; origin: Pt }
+  | { kind: 'resize-item'; id: string; corner: number; start: Pt; origin: { x: number; y: number; w: number; h: number; rot: number } }
   | { kind: 'move-node'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-water'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-vent'; id: string; start: Pt; origin: Pt }
@@ -165,6 +167,7 @@ function markerColor(node: Node) {
   if (node.kind === 'jbox') return '#a777ff';
   if (['light', 'spot', 'led', 'switch'].includes(node.kind)) return '#ffca64';
   if (node.kind === 'outlet380') return '#e75d9d';
+  if (['rj45', 'tv', 'hdmi'].includes(node.kind)) return '#20e3d6';
   return colors.node;
 }
 
@@ -290,6 +293,7 @@ export default function Plan2D({
   const [roomPreview, setRoomPreview] = useState<Pt[] | null>(null);
   const [contourPreview, setContourPreview] = useState<Pt[] | null>(null);
   const [polyPreview, setPolyPreview] = useState<Pt[] | null>(null);
+  const [interacting, setInteracting] = useState(false);
   const [measurePreview, setMeasurePreview] = useState<{ start: Pt; end: Pt } | null>(null);
   const [placementMessage, setPlacementMessage] = useState('');
   const [trunkMemberSelectionState, setTrunkMemberSelectionState] = useState({ trunkId: '', memberId: '' });
@@ -368,20 +372,19 @@ export default function Plan2D({
         router,
       );
       const toTap = tool === 'route' ? null : findTrunkTap(to, to.id, 'elec', floor.trunks);
-      const fromTap = tool === 'route' || toTap ? null : findTrunkTap(from, from.id, 'elec', floor.trunks);
-      const tap = toTap?.point ?? fromTap?.point;
+      // Магистраль доходит до самого узла — полоса пучка уже показывает подключение
+      if (toTap && Math.hypot(toTap.point.x - to.x, toTap.point.y - to.y) < 0.05) continue;
+      const circuit = circuits.find(candidate => candidate.id === link.circuitId);
       result.push({
         key: `link:${link.id}`,
         kind: 'link',
         id: link.id,
         system: 'elec',
-        color: link.role === 'trunk' ? '#d7854c' : link.role === 'branch' ? '#9a7ce0' : colors.node,
+        color: linkColor(circuit?.kind, link.role),
         points: toTap
           ? [{ ...toTap.point, z: to.h }, { x: to.x, y: to.y, z: to.h }]
-          : fromTap
-            ? [{ x: from.x, y: from.y, z: from.h }, { ...fromTap.point, z: from.h }]
-            : basePoints,
-        ...(tap ? { tap } : {}),
+          : basePoints,
+        ...(toTap ? { tap: toTap.point } : {}),
       });
     }
     for (const node of floor.waterNodes) {
@@ -453,7 +456,7 @@ export default function Plan2D({
       });
     }
     return result;
-  }, [floor, routeHeight, router, tool]);
+  }, [floor, routeHeight, router, tool, circuits]);
 
   // Группировка trunks в пучки
   const trunkGroups = useMemo(() => {
@@ -605,6 +608,7 @@ export default function Plan2D({
     if (!svg) return;
     event.currentTarget.focus({ preventScroll: true });
     svg.setPointerCapture(event.pointerId);
+    setInteracting(true);
     const point = getWorldPoint(svg, event.clientX, event.clientY);
 
     if (spaceRef.current || event.button === 1) {
@@ -750,6 +754,20 @@ export default function Plan2D({
     const id = target.dataset.id;
     if (!kind || !id) return;
     onSelect({ kind: kind as NonNullable<Selection>['kind'], id });
+    const resizeCorner = (event.target as Element).closest<SVGElement>('[data-resize-corner]')?.dataset.resizeCorner;
+    if (resizeCorner !== undefined && kind === 'item') {
+      const item = floor.items.find(candidate => candidate.id === id);
+      if (item && !item.locked) {
+        gestureRef.current = {
+          kind: 'resize-item',
+          id,
+          corner: Number(resizeCorner),
+          start: point,
+          origin: { x: item.x, y: item.y, w: item.w, h: item.h, rot: item.rot },
+        };
+        return;
+      }
+    }
     if (kind === 'item') {
       const item = floor.items.find(candidate => candidate.id === id);
       if (item && !item.locked) {
@@ -826,6 +844,29 @@ export default function Plan2D({
       );
       return;
     }
+    if (gesture.kind === 'resize-item') {
+      const origin = gesture.origin;
+      const angle = -origin.rot * Math.PI / 180;
+      const dx = point.x - gesture.start.x;
+      const dy = point.y - gesture.start.y;
+      const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
+      const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
+      const rawW = gesture.corner === 0 || gesture.corner === 3 ? origin.w - lx : origin.w + lx;
+      const rawH = gesture.corner === 0 || gesture.corner === 1 ? origin.h - ly : origin.h + ly;
+      const w = Math.max(0.1, rawW);
+      const h = Math.max(0.1, rawH);
+      const sx = gesture.corner === 0 || gesture.corner === 3 ? origin.w - w : 0;
+      const sy = gesture.corner === 0 || gesture.corner === 1 ? origin.h - h : 0;
+      const cos = Math.cos(origin.rot * Math.PI / 180);
+      const sin = Math.sin(origin.rot * Math.PI / 180);
+      onChange(current => ({
+        ...current,
+        items: current.items.map(candidate => candidate.id === gesture.id
+          ? { ...candidate, x: origin.x + sx * cos - sy * sin, y: origin.y + sx * sin + sy * cos, w, h }
+          : candidate),
+      }), { skipHistory: true });
+      return;
+    }
     if (gesture.kind === 'draw-room' || gesture.kind === 'draw-contour') return;
     const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
     const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
@@ -898,6 +939,7 @@ export default function Plan2D({
   function pointerUp(event: React.PointerEvent<SVGSVGElement>) {
     const gesture = gestureRef.current;
     gestureRef.current = null;
+    setInteracting(false);
     setDrawingPreview(null);
     setMeasurePreview(null);
     if (!gesture) return;
@@ -1115,6 +1157,54 @@ export default function Plan2D({
     setPlacementMessage('Контур создан · задайте высоту в инспекторе');
   }
 
+  function rotateSelectedItem(delta: number) {
+    if (!selectedItem) return;
+    onChange(current => ({
+      ...current,
+      items: current.items.map(item => item.id === selectedItem.id ? { ...item, rot: item.rot + delta } : item),
+    }));
+  }
+
+  function duplicateSelectedItem() {
+    if (!selectedItem) return;
+    const copy: Item = {
+      ...selectedItem,
+      id: `${selectedItem.kind}-${crypto.randomUUID()}`,
+      x: selectedItem.x + 0.25,
+      y: selectedItem.y + 0.25,
+      hostId: undefined,
+    };
+    onChange(current => ({ ...current, items: [...current.items, copy] }));
+    onSelect({ kind: 'item', id: copy.id });
+  }
+
+  function updateItemSize(key: 'w' | 'h', value: number) {
+    if (!selectedItem) return;
+    const size = Math.max(0.1, value);
+    onChange(current => ({
+      ...current,
+      items: current.items.map(item => item.id === selectedItem.id ? { ...item, [key]: size } : item),
+    }));
+  }
+
+  let menuCenter: { x: number; y: number; title: string } | null = null;
+  if (selected && tool === 'select' && !interacting) {
+    if (selectedItem) menuCenter = { x: selectedItem.x + selectedItem.w / 2, y: selectedItem.y + selectedItem.h / 2, title: selectedItem.label };
+    else if (selectedNode) menuCenter = { x: selectedNode.x, y: selectedNode.y, title: selectedNode.label };
+    else if (selectedWaterNode) menuCenter = { x: selectedWaterNode.x, y: selectedWaterNode.y, title: selectedWaterNode.note || 'Точка воды' };
+    else if (selectedVentNode) menuCenter = { x: selectedVentNode.x, y: selectedVentNode.y, title: selectedVentNode.note || 'Узел вентиляции' };
+    else if (selectedShaft) menuCenter = { x: selectedShaft.x, y: selectedShaft.y, title: selectedShaft.label };
+    else if (selectedTrunk && selectedTrunk.waypoints.length) {
+      const middle = selectedTrunk.waypoints[Math.floor(selectedTrunk.waypoints.length / 2)];
+      menuCenter = { x: middle.x, y: middle.y, title: selectedTrunk.label };
+    }
+  }
+  const svgRect = svgRef.current?.getBoundingClientRect();
+  const menuPosition = menuCenter && svgRect ? {
+    left: Math.max(8, Math.min(((menuCenter.x - view.x) / view.w) * svgRect.width + 16, svgRect.width - 200)),
+    top: Math.max(8, Math.min(((menuCenter.y - view.y) / view.h) * svgRect.height - 10, svgRect.height - 200)),
+  } : null;
+
   return (
     <div className="plan-editor">
       <div className="plan-toolbar">
@@ -1127,6 +1217,7 @@ export default function Plan2D({
         </div>
       </div>
 
+      <div className="plan-canvas-wrap">
       <svg
         ref={svgRef}
         className={`plan-canvas ${tool === 'wall' ? 'drawing-wall' : ''}${tool === 'place' ? ' placing-object' : ''}`}
@@ -1136,6 +1227,7 @@ export default function Plan2D({
         onPointerUp={pointerUp}
         onPointerCancel={() => {
           gestureRef.current = null;
+          setInteracting(false);
           setDrawingPreview(null);
           setRoomPreview(null);
           setContourPreview(null);
@@ -1165,6 +1257,10 @@ export default function Plan2D({
             if (event.key === 'Enter') finishPoly();
             else setPolyPreview(null);
             event.preventDefault();
+            return;
+          }
+          if (event.key === 'Escape' && tool === 'select' && selected) {
+            onSelect(null);
             return;
           }
           if (tool === 'place' && (event.key === 'q' || event.key === 'Q')) {
@@ -1401,6 +1497,19 @@ export default function Plan2D({
                 {clashIds.has(item.id) && (
                   <rect x="-0.02" y="-0.02" width={item.w + 0.04} height={item.h + 0.04} fill="#ff3d8a" fillOpacity=".16" stroke="#ff3d8a" strokeWidth="0.03" pointerEvents="none" />
                 )}
+                {isSelected && tool === 'select' && !item.locked && ([0, 1, 2, 3] as const).map(corner => (
+                  <rect
+                    key={corner}
+                    data-resize-corner={corner}
+                    x={(corner === 1 || corner === 2 ? item.w : 0) - 0.05}
+                    y={(corner === 2 || corner === 3 ? item.h : 0) - 0.05}
+                    width="0.1"
+                    height="0.1"
+                    fill="#101825"
+                    stroke={colors.itemSelected}
+                    strokeWidth="0.025"
+                  />
+                ))}
               </g>
             </g>
           );
@@ -1553,6 +1662,31 @@ export default function Plan2D({
           </g>
         )}
       </svg>
+        {menuPosition && menuCenter && (
+          <div className="plan-context-menu" style={menuPosition}>
+            <strong>{menuCenter.title}</strong>
+            {selectedItem && (
+              <>
+                <div className="plan-context-sizes">
+                  <label>Ш, м
+                    <input type="number" step="0.05" min="0.1" value={Number(selectedItem.w.toFixed(2))} onChange={event => updateItemSize('w', Number(event.target.value) || 0.1)} />
+                  </label>
+                  <label>Г, м
+                    <input type="number" step="0.05" min="0.1" value={Number(selectedItem.h.toFixed(2))} onChange={event => updateItemSize('h', Number(event.target.value) || 0.1)} />
+                  </label>
+                </div>
+                <div className="plan-context-buttons">
+                  <button type="button" onClick={duplicateSelectedItem}>Дублировать</button>
+                  <button type="button" onClick={() => rotateSelectedItem(15)}>⟳ 15°</button>
+                  <button type="button" onClick={() => rotateSelectedItem(-15)}>⟲ 15°</button>
+                  <button type="button" onClick={() => onSaveToLibrary(selectedItem)}>В библиотеку</button>
+                </div>
+              </>
+            )}
+            <button type="button" className="plan-context-delete" onClick={deleteSelected}>Удалить</button>
+          </div>
+        )}
+      </div>
 
       <div className="plan-footer">
         <span>{tool === 'place' && placement

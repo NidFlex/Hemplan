@@ -62,14 +62,16 @@ describe('geometry primitives', () => {
 });
 
 describe('room extraction', () => {
-  it('keeps a divided plan connected through two openings and separates it when they are removed', () => {
+  it('separates rooms at door openings but connects them through open passages', () => {
     const door = (id: string, offset: number) => ({
       id, wallId: 'divider', type: 'door' as const, offset, width: 0.7, height: 2, sill: 0,
     });
-    const connected = buildRooms(apartment(true, [door('door-a', 0.8), door('door-b', 2.2)]));
-    const divided = buildRooms(apartment());
-    expect(connected.rooms).toHaveLength(1);
-    expect(divided.rooms).toHaveLength(2);
+    const proem = (id: string, offset: number) => ({
+      id, wallId: 'divider', type: 'proem' as const, offset, width: 0.9, height: 2.1, sill: 0,
+    });
+    expect(buildRooms(apartment(true, [door('door-a', 0.8), door('door-b', 2.2)])).rooms).toHaveLength(2);
+    expect(buildRooms(apartment(true, [proem('proem-a', 1.5)])).rooms).toHaveLength(1);
+    expect(buildRooms(apartment()).rooms).toHaveLength(2);
   });
 
   it('treats a window opening as passable in room extraction, as v43 does', () => {

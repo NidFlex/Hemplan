@@ -6,11 +6,13 @@ import { buildRooms, itemPolygon, wallFrame } from '../domain/geometry';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { projectPoint3D, type Camera3D } from '../domain/isometric';
 import { findTrunkTap } from '../domain/trunks';
-import type { Floor, Item, Pt } from '../domain/types';
+import type { Circuit, Floor, Item, Pt } from '../domain/types';
+import { linkColor } from '../domain/network';
 import type { Selection } from './Plan2D';
 
 type Props = {
   floor: Floor;
+  circuits: Circuit[];
   selected: Selection;
   routeHeight: number;
   settings: Record<string, unknown>;
@@ -178,6 +180,7 @@ function isSelected(selected: Selection, kind: NonNullable<Selection>['kind'], i
 
 export default function Plan3D({
   floor,
+  circuits,
   selected,
   routeHeight,
   settings,
@@ -611,20 +614,21 @@ export default function Plan3D({
           const start = floor.nodes.find(node => node.id === link.fromId);
           const end = floor.nodes.find(node => node.id === link.toId);
           if (!start || !end) continue;
+          const color = linkColor(circuits.find(candidate => candidate.id === link.circuitId)?.kind, link.role);
           const toTap = findTrunkTap(end, end.id, 'elec', floor.trunks);
           const fromTap = toTap ? null : findTrunkTap(start, start.id, 'elec', floor.trunks);
           if (toTap) {
             addLine([
               { x: end.x, y: end.y, z: end.h },
               { ...toTap.point, z: trunkHeight(toTap.trunkId) },
-            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], flowPresets.elec);
+            ], color, baseLineWidth, [], flowPresets.elec);
             continue;
           }
           if (fromTap) {
             addLine([
               { x: start.x, y: start.y, z: start.h },
               { ...fromTap.point, z: trunkHeight(fromTap.trunkId) },
-            ], link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], flowPresets.elec);
+            ], color, baseLineWidth, [], flowPresets.elec);
             continue;
           }
           const points: Point3[] = [
@@ -632,7 +636,7 @@ export default function Plan3D({
             ...link.waypoints.map(point => ({ ...point, z: Math.max(start.h, end.h, Math.min(routeHeight - 0.05, 2.1)) })),
             { x: end.x, y: end.y, z: end.h },
           ];
-          addLine(points, link.role === 'branch' ? '#9a7ce0' : colors.electrical, baseLineWidth, [], flowPresets.elec);
+          addLine(points, color, baseLineWidth, [], flowPresets.elec);
         }
       }
 
@@ -794,7 +798,7 @@ export default function Plan3D({
       observer.disconnect();
       if (animationFrame) cancelAnimationFrame(animationFrame);
     };
-  }, [bounds, camera, floor, heatmap, rooms, routeHeight, selected, scene3d]);
+  }, [bounds, camera, circuits, floor, heatmap, rooms, routeHeight, selected, scene3d]);
 
   function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
     event.currentTarget.setPointerCapture(event.pointerId);

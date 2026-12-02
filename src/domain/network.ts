@@ -5,6 +5,14 @@ function manhattan(a: Pt, b: Pt) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
+export function linkColor(circuitKind: string | undefined, role: Link['role']): string {
+  if (role === 'trunk') return '#d7854c';
+  if (circuitKind === 'net') return '#20e3d6';
+  if (circuitKind === 'light') return '#ffca64';
+  if (circuitKind === 'power') return '#ff9e3d';
+  return '#5d8fff';
+}
+
 function linkRole(from: Node, to: Node): Link['role'] {
   const junctionTypes = new Set(['panel', 'jbox']);
   if (junctionTypes.has(from.kind) && junctionTypes.has(to.kind)) return 'trunk';
