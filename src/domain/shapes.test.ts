@@ -5,7 +5,7 @@ import { shapeOptionsFromPolygon, shapePolygon } from './shapes';
 describe('furniture shape presets', () => {
   it('returns null for rectangles and keeps every preset inside its footprint', () => {
     expect(shapePolygon('rect', 1.4, 0.7)).toBeNull();
-    for (const shape of ['u', 'l', 'round', 'rounded', 'bowed'] as const) {
+    for (const shape of ['u', 'l', 'angled', 'round', 'rounded', 'bowed'] as const) {
       const polygon = shapePolygon(shape, 1.4, 0.7);
       expect(polygon).not.toBeNull();
       const bounds = polyBounds(polygon!);
@@ -22,6 +22,10 @@ describe('furniture shape presets', () => {
     expect(u.some(point => point.y > 0 && point.y < 0.8 && point.x > 0 && point.x < 1.6)).toBe(true);
     const l = shapePolygon('l', 1.6, 0.8)!;
     expect(l).toHaveLength(6);
+    const angled = shapePolygon('angled', 3, 1.25, { armRatio: 0.24, armDepthRatio: 0.52 })!;
+    expect(angled).toHaveLength(7);
+    expect(angled[2].x).toBe(3);
+    expect(angled[3].x).toBeLessThan(angled[2].x);
     const round = shapePolygon('round', 1.2, 1.2)!;
     expect(round).toHaveLength(24);
     expect(round[0].x).toBeCloseTo(1.2);
@@ -39,6 +43,7 @@ describe('furniture shape presets', () => {
     const shapes = [
       ['l', 2.4, 1.6, { armRatio: 0.36, armDepthRatio: 0.62 }],
       ['u', 2.4, 1.6, { armRatio: 0.3, armDepthRatio: 0.55 }],
+      ['angled', 3, 1.25, { armRatio: 0.24, armDepthRatio: 0.52 }],
       ['rounded', 1.2, 0.6, { cornerRadiusRatio: 0.3 }],
       ['bowed', 1.2, 0.6, { bowDepthRatio: 0.4 }],
     ] as const;

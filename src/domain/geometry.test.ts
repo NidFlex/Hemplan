@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRooms, distToSegment, isConvexPolygon, itemPolygon, openingSwing, polygonTriangles, polygonsIntersect, projectPointToWall, rectPolygon, snapPointToWallNetwork, solidPolygonsIntersect, wallFrame, wallFrameAt, wallPointAt, wallRenderGeometry } from './geometry';
+import { buildRooms, clampOpeningOffset, distToSegment, isConvexPolygon, itemPolygon, openingSwing, polygonTriangles, polygonsIntersect, projectPointToWall, rectPolygon, snapPointToWallNetwork, solidPolygonsIntersect, wallFrame, wallFrameAt, wallPointAt, wallRenderGeometry } from './geometry';
 import type { Floor, Wall } from './types';
 
 const wall = (id: string, ax: number, ay: number, bx: number, by: number, thickness = 0.12): Wall => ({
@@ -131,6 +131,15 @@ describe('geometry primitives', () => {
 
     const otherSide = openingSwing(wall, { ...opening, side: -1, hinge: 'b' });
     expect(otherSide.leaf).toEqual({ x: 2.4, y: -0.8 });
+  });
+
+  it('keeps dragged openings within the wall while preserving a valid center offset', () => {
+    const host = wall('host', 0, 0, 4, 0);
+    const opening = { id: 'o', wallId: 'host', type: 'door' as const, offset: 2, width: 0.8, height: 2.05, sill: 0 };
+
+    expect(clampOpeningOffset(host, opening, -1)).toBeCloseTo(0.4);
+    expect(clampOpeningOffset(host, opening, 2.7)).toBeCloseTo(2.7);
+    expect(clampOpeningOffset(host, opening, 5)).toBeCloseTo(3.6);
   });
 
   it('keeps door mounting position independent from swing direction on thick curved walls', () => {

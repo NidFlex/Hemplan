@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
-import { buildRooms, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
+import { buildRooms, clampOpeningOffset, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
 import { shade } from '../domain/color';
 import { itemSymbol } from './ItemGlyph';
 import ObjectPopup from './ObjectPopup';
@@ -41,6 +41,7 @@ export type Selection =
 type Gesture =
   | { kind: 'pan'; x: number; y: number; centerX: number; centerY: number }
   | { kind: 'move-item'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-opening'; id: string; grabOffset: number }
   | { kind: 'resize-item'; id: string; corner: number; start: Pt; origin: { x: number; y: number; w: number; h: number; rot: number } }
   | { kind: 'move-node'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-water'; id: string; start: Pt; origin: Pt }
@@ -965,6 +966,16 @@ export default function Plan2D({
         setPlacementMessage('');
         gestureRef.current = { kind: 'move-item', id, start: point, origin: { x: item.x, y: item.y } };
       }
+    } else if (kind === 'opening') {
+      const opening = floor.openings.find(candidate => candidate.id === id);
+      const wall = opening && floor.walls.find(candidate => candidate.id === opening.wallId);
+      if (opening && wall) {
+        gestureRef.current = {
+          kind: 'move-opening',
+          id,
+          grabOffset: opening.offset - projectPointToWall(point, wall).offset,
+        };
+      }
     } else if (kind === 'node') {
       const node = floor.nodes.find(candidate => candidate.id === id);
       if (node) gestureRef.current = { kind: 'move-node', id, start: point, origin: { x: node.x, y: node.y } };
@@ -1056,6 +1067,20 @@ export default function Plan2D({
         moveRouteSegment(gesture.points, gesture.index, gesture.horizontal, delta),
         true,
       );
+      return;
+    }
+    if (gesture.kind === 'move-opening') {
+      const opening = floor.openings.find(candidate => candidate.id === gesture.id);
+      const wall = opening && floor.walls.find(candidate => candidate.id === opening.wallId);
+      if (!opening || !wall) return;
+      const offset = clampOpeningOffset(wall, opening, snap(
+        projectPointToWall(point, wall).offset + gesture.grabOffset,
+        gridStep,
+      ));
+      onChange(current => ({
+        ...current,
+        openings: current.openings.map(candidate => candidate.id === gesture.id ? { ...candidate, offset } : candidate),
+      }), { skipHistory: true });
       return;
     }
     if (gesture.kind === 'resize-item') {
@@ -1161,6 +1186,21 @@ export default function Plan2D({
     setDrawingPreview(null);
     setMeasurePreview(null);
     if (!gesture) return;
+    if (gesture.kind === 'move-opening') {
+      const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
+      const opening = floor.openings.find(candidate => candidate.id === gesture.id);
+      const wall = opening && floor.walls.find(candidate => candidate.id === opening.wallId);
+      if (!opening || !wall) return;
+      const offset = clampOpeningOffset(wall, opening, snap(
+        projectPointToWall(point, wall).offset + gesture.grabOffset,
+        gridStep,
+      ));
+      onChange(current => ({
+        ...current,
+        openings: current.openings.map(candidate => candidate.id === gesture.id ? { ...candidate, offset } : candidate),
+      }));
+      return;
+    }
     if (gesture.kind === 'move-item') {
       const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
       const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
@@ -1744,7 +1784,8 @@ export default function Plan2D({
           const isSelected = selected?.kind === 'opening' && selected.id === opening.id;
           const swing = openingSwing(wall, opening);
           return (
-            <g key={opening.id} data-kind="opening" data-id={opening.id}>
+            <g key={opening.id} data-kind="opening" data-id={opening.id} style={{ cursor: 'grab' }}>
+              <title>Перетащите проём вдоль стены</title>
               <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors.opening} strokeWidth={wall.thickness + 0.035} />
               {opening.type === 'window' && (
                 <>

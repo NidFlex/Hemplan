@@ -32,6 +32,7 @@ function guessShape(item?: Item): FurnitureShape {
   if (count === 24) return 'round';
   if (count === 8) return 'u';
   if (count === 6) return 'l';
+  if (count === 7) return 'angled';
   if (count === 16) return 'rounded';
   if (count === 13) return 'bowed';
   return 'rect';
@@ -111,9 +112,7 @@ export default function ObjectConstructor({
       <div style={{ display: tab === 'furniture' ? 'block' : 'none' }}>
         <div className="cabinet-preview-wrap">
           <svg className="constructor-preview" viewBox={`-0.15 -0.15 ${Math.max(0.1, width) + 0.3} ${Math.max(0.1, depth) + 0.3}`} role="img" aria-label={`Внешний вид: ${label}`}>
-            {poly
-              ? <polygon points={poly.map(point => `${point.x},${point.y}`).join(' ')} fill={color} fillOpacity=".94" stroke={shade(color, 0.6)} strokeWidth="0.02" />
-              : itemSymbol(previewItem, color, shade(color, 0.6))}
+            {itemSymbol(previewItem, color, shade(color, 0.6))}
           </svg>
           <div className="cabinet-dimensions">
             {Math.round(width * 100)} × {Math.round(depth * 100)} × {Math.round((elevation + height) * 100)} см · {furnitureShapeNames[shape]}
@@ -144,11 +143,11 @@ export default function ObjectConstructor({
               {Object.entries(furnitureShapeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
-          {(shape === 'l' || shape === 'u') && (
+          {(shape === 'l' || shape === 'u' || shape === 'angled') && (
             <>
               <label className="cabinet-field">
                 <span>Ширина крыльев (%)</span>
-                <input type="range" min="8" max={shape === 'u' ? 48 : 80} value={Math.round(armRatio * 100)} onChange={event => setArmRatio(Number(event.target.value) / 100)} />
+                <input type="range" min="8" max={shape === 'u' ? 48 : shape === 'angled' ? 48 : 80} value={Math.round(armRatio * 100)} onChange={event => setArmRatio(Number(event.target.value) / 100)} />
               </label>
               <label className="cabinet-field">
                 <span>Глубина крыльев (%)</span>

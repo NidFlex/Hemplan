@@ -54,5 +54,30 @@ describe('designer starter project', () => {
     expect(sofa.poly).toBeUndefined();
     expect(floor.items.filter(item => item.kind === 'washer' || item.kind === 'dryer')).toHaveLength(2);
     expect(floor.items.find(item => item.id === 'f1-tub')).toMatchObject({ w: 1.4, h: 0.75, rot: 35 });
+    const kitchen = floor.items.find(item => item.id === 'f1-kitchen-run')!;
+    expect(kitchen.poly).toHaveLength(7);
+    expect(floor.items.filter(item => item.hostId === kitchen.id).map(item => item.kind))
+      .toEqual(expect.arrayContaining(['sink', 'dw', 'oven', 'cooktop', 'mw']));
+    expect(floor.items.find(item => item.id === 'f1-fridge')?.x).toBeLessThan(kitchen.x);
+  });
+
+  it('places the reference lighting and electrical point counts with valid switch groups', () => {
+    const floor = createStarterProject().floors[0];
+    const spots = floor.nodes.filter(node => node.kind === 'spot');
+    const lights = floor.nodes.filter(node => node.kind === 'light');
+    const switches = floor.nodes.filter(node => node.kind === 'switch' || node.kind === 'pass');
+    const controlledLights = new Set(switches.flatMap(node => node.controls ?? []));
+
+    expect(spots).toHaveLength(28);
+    expect(lights.filter(node => node.label.includes('IP44'))).toHaveLength(4);
+    expect(lights.filter(node => node.label.includes('Подвес')).length).toBe(2);
+    expect(lights.filter(node => node.label.includes('Люстра'))).toHaveLength(1);
+    expect(floor.nodes.filter(node => node.kind === 'outlet' && !node.label.includes('IP44'))).toHaveLength(32);
+    expect(floor.nodes.filter(node => node.kind === 'outlet' && node.label.includes('IP44'))).toHaveLength(5);
+    expect(floor.nodes.filter(node => node.kind === 'rj45')).toHaveLength(3);
+    expect(floor.nodes.filter(node => node.kind === 'usb')).toHaveLength(2);
+    expect(switches).toHaveLength(14);
+    expect([...spots, ...lights].every(node => controlledLights.has(node.id))).toBe(true);
+    expect(switches.flatMap(node => node.controls ?? []).every(id => floor.nodes.some(node => node.id === id))).toBe(true);
   });
 });

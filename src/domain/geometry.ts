@@ -395,6 +395,12 @@ export function openingEndpoints(wall: Wall, opening: Opening): [Pt, Pt] {
   ];
 }
 
+export function clampOpeningOffset(wall: Wall, opening: Opening, offset: number): number {
+  const halfWidth = opening.width / 2;
+  const maxOffset = Math.max(halfWidth, wallFrame(wall).length - halfWidth);
+  return Math.max(halfWidth, Math.min(maxOffset, offset));
+}
+
 function openingMountOffset(wall: Wall, opening: Opening) {
   if (opening.mount === 'side-a') return wall.thickness / 2;
   if (opening.mount === 'side-b') return -wall.thickness / 2;

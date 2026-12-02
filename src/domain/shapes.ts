@@ -1,6 +1,6 @@
 import type { Pt } from './types';
 
-export type FurnitureShape = 'rect' | 'u' | 'l' | 'round' | 'rounded' | 'bowed';
+export type FurnitureShape = 'rect' | 'u' | 'l' | 'angled' | 'round' | 'rounded' | 'bowed';
 
 export type FurnitureShapeOptions = {
   armRatio?: number;
@@ -13,6 +13,7 @@ export const furnitureShapeNames: Record<FurnitureShape, string> = {
   rect: 'Прямоугольный',
   u: 'П-образный',
   l: 'Г-образный',
+  angled: 'Г-образный со скошенным углом',
   round: 'Круглый / овальный',
   rounded: 'Скруглённый прямоугольник',
   bowed: 'Дугообразный фасад',
@@ -53,6 +54,20 @@ export function shapePolygon(
       { x: armX, y: armY },
       { x: armX, y: d },
       { x: 0, y: d },
+    ];
+  }
+  if (shape === 'angled') {
+    const armX = Math.max(0.04, w * ratio(options.armRatio, 0.22, 0.12, 0.48));
+    const armY = Math.max(0.04, d * ratio(options.armDepthRatio, 0.48, 0.12, 0.8));
+    const bevel = Math.min(w * 0.1, d * 0.16);
+    return [
+      { x: 0, y: 0 },
+      { x: w, y: 0 },
+      { x: w, y: armY },
+      { x: w - bevel, y: d },
+      { x: w - armX, y: d },
+      { x: w - armX, y: armY },
+      { x: 0, y: armY },
     ];
   }
   if (shape === 'bowed') {
@@ -109,6 +124,12 @@ export function shapeOptionsFromPolygon(
   if (shape === 'l' && points.length === 6) {
     return {
       armRatio: points[3].x / w,
+      armDepthRatio: points[2].y / d,
+    };
+  }
+  if (shape === 'angled' && points.length === 7) {
+    return {
+      armRatio: (w - points[4].x) / w,
       armDepthRatio: points[2].y / d,
     };
   }

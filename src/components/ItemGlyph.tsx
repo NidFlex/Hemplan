@@ -77,6 +77,23 @@ export function itemSymbol(item: Item, fill: string, stroke: string) {
         </>
       );
     }
+    if (kind === 'counter' && item.poly.length === 7) {
+      const runDepth = item.poly[2].y;
+      const returnX = item.poly[4].x;
+      const moduleCount = 4;
+      return (
+        <>
+          <polygon points={points} fill={fill} fillOpacity=".92" stroke={stroke} strokeWidth="0.02" />
+          <line x1="0.04" y1={runDepth} x2={returnX} y2={runDepth} stroke={stroke} strokeWidth="0.018" />
+          {Array.from({ length: moduleCount - 1 }, (_, index) => {
+            const x = returnX * (index + 1) / moduleCount;
+            return <line key={`run-${index}`} x1={x} y1="0.06" x2={x} y2={runDepth - 0.04} stroke={stroke} strokeWidth="0.014" />;
+          })}
+          <line x1={returnX} y1={runDepth + 0.04} x2={returnX} y2={h - 0.04} stroke={stroke} strokeWidth="0.018" />
+          <line x1={returnX + (w - returnX) / 2} y1={runDepth + 0.04} x2={returnX + (w - returnX) / 2} y2={h - 0.04} stroke={stroke} strokeWidth="0.014" />
+        </>
+      );
+    }
     if ((kind === 'wardrobe' || kind === 'cab') && item.poly.length === 13) {
       return (
         <>
