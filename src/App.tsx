@@ -451,7 +451,7 @@ export default function App() {
       });
       setPrintSheet({
         data,
-        planSvg: printablePlanSvg(svg, system, floor.nodes.map(node => ({ id: node.id, x: node.x, y: node.y, h: node.h }))),
+        planSvg: printablePlanSvg(svg, system, floor.nodes.map(node => ({ id: node.id, x: node.x, y: node.y, h: node.h, kind: node.kind }))),
       });
       setError(null);
     } catch (reason) {
