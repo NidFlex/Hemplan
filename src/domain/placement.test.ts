@@ -54,6 +54,20 @@ describe('placement physics', () => {
   });
 });
 
+describe('flush corner magnet', () => {
+  it('snaps a wardrobe flush to both walls of a corner', () => {
+    const walls = [
+      { id: 'h', a: { x: 0, y: 0 }, b: { x: 4, y: 0 }, thickness: 0.12, kind: 'int' as const, height: 2.7 },
+      { id: 'v', a: { x: 0, y: 0 }, b: { x: 0, y: 4 }, thickness: 0.12, kind: 'int' as const, height: 2.7 },
+    ];
+    const wardrobe = item('wardrobe', { kind: 'wardrobe', w: 0.6, h: 1.8, x: 0.2, y: 0.1 });
+    const result = resolveItemMove(floor(walls, []), wardrobe, { x: 0.2, y: 0.1 });
+    expect(result.ok).toBe(true);
+    expect(result.x).toBeCloseTo(0.06);
+    expect(result.y).toBeCloseTo(0.06);
+  });
+});
+
 describe('unlocking movement of an already invalid item', () => {
   it('follows the pointer when the item currently overlaps, so the conflict can be fixed', () => {
     const sofa = item('sofa', { x: 1, y: 1 });

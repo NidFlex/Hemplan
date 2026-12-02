@@ -310,6 +310,8 @@ export default function Plan2D({
   const [contourPreview, setContourPreview] = useState<Pt[] | null>(null);
   const [polyPreview, setPolyPreview] = useState<Pt[] | null>(null);
   const [interacting, setInteracting] = useState(false);
+  const [annotationsOn, setAnnotationsOn] = useState(true);
+  const [gapDimsOn, setGapDimsOn] = useState(false);
   const [emptyHintDismissed, setEmptyHintDismissed] = useState(false);
   const [measurePreview, setMeasurePreview] = useState<{ start: Pt; end: Pt } | null>(null);
   const [placementMessage, setPlacementMessage] = useState('');
@@ -1258,6 +1260,8 @@ export default function Plan2D({
       <div className="plan-toolbar">
         <div><strong>ПЛАН ЭТАЖА</strong><span>{floor.name} · размеры в метрах</span></div>
         <div className="plan-actions">
+          <button type="button" aria-pressed={annotationsOn} title="Выноски с названиями и габаритами мебели, как в дизайн-проекте" onClick={() => setAnnotationsOn(current => !current)}>Выноски</button>
+          <button type="button" aria-pressed={gapDimsOn} title="Размеры проходов между мебелью в сантиметрах" onClick={() => setGapDimsOn(current => !current)}>Размеры</button>
           <button type="button" aria-label="Уменьшить масштаб" onClick={() => setCamera(value => ({ ...value, zoom: Math.max(0.35, value.zoom / 1.2) }))}>−</button>
           <span>{Math.round(camera.zoom * 100)}%</span>
           <button type="button" aria-label="Увеличить масштаб" onClick={() => setCamera(value => ({ ...value, zoom: Math.min(5, value.zoom * 1.2) }))}>+</button>
@@ -1674,6 +1678,57 @@ export default function Plan2D({
           );
         })}
 
+        {annotationsOn && floor.items.filter(item => item.w * item.h > 0.25 && !item.hostId).map(item => {
+          const cx = item.x + item.w / 2;
+          const cy = item.y + item.h / 2;
+          const lx = cx + 0.45;
+          const ly = cy - 0.45;
+          return (
+            <g key={`ann-${item.id}`} pointerEvents="none">
+              <path d={`M ${cx} ${cy} L ${lx} ${ly} h 0.25`} fill="none" stroke="#8290a5" strokeWidth="0.012" />
+              <circle cx={cx} cy={cy} r="0.02" fill="#8290a5" />
+              <text x={lx + 0.28} y={ly + 0.03} fontSize="0.085" fill="#9aa8bb">{item.label}</text>
+              <text x={lx + 0.28} y={ly + 0.13} fontSize="0.07" fill="#5e7096">{Math.round(item.w * 100)}×{Math.round(item.h * 100)}</text>
+            </g>
+          );
+        })}
+        {gapDimsOn && (() => {
+          const solid = floor.items.filter(item => item.kind !== 'rug' && item.z1 > 0.05);
+          const marks: Array<{ x1: number; y1: number; x2: number; y2: number; label: string }> = [];
+          for (let i = 0; i < solid.length; i++) {
+            for (let j = i + 1; j < solid.length; j++) {
+              const a = solid[i];
+              const b = solid[j];
+              const dx = Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w), 0);
+              const dy = Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h), 0);
+              const gap = Math.hypot(dx, dy);
+              if (gap <= 0.02 || gap >= 1.5) continue;
+              if (dx >= dy) {
+                const left = a.x < b.x ? a : b;
+                const right = a.x < b.x ? b : a;
+                const y = Math.max(left.y, right.y) + Math.min(left.h, right.h) / 2;
+                marks.push({ x1: left.x + left.w, y1: y, x2: right.x, y2: y, label: `${Math.round(gap * 100)}` });
+              } else {
+                const top = a.y < b.y ? a : b;
+                const bottom = a.y < b.y ? b : a;
+                const x = Math.max(top.x, bottom.x) + Math.min(top.w, bottom.w) / 2;
+                marks.push({ x1: x, y1: top.y + top.h, x2: x, y2: bottom.y, label: `${Math.round(gap * 100)}` });
+              }
+            }
+          }
+          return (
+            <g pointerEvents="none">
+              {marks.map((mark, index) => (
+                <g key={index}>
+                  <line x1={mark.x1} y1={mark.y1} x2={mark.x2} y2={mark.y2} stroke="#57e6bf" strokeWidth="0.015" />
+                  <line x1={mark.x1} y1={mark.y1 - 0.04} x2={mark.x1} y2={mark.y1 + 0.04} stroke="#57e6bf" strokeWidth="0.015" />
+                  <line x1={mark.x2} y1={mark.y2 - 0.04} x2={mark.x2} y2={mark.y2 + 0.04} stroke="#57e6bf" strokeWidth="0.015" />
+                  <text x={(mark.x1 + mark.x2) / 2} y={(mark.y1 + mark.y2) / 2 - 0.04} fontSize="0.075" textAnchor="middle" fill="#57e6bf">{mark.label}</text>
+                </g>
+              ))}
+            </g>
+          );
+        })()}
         {placementGhost && placementGhost.kind === 'item' && (
           <g transform={`translate(${placementGhost.x} ${placementGhost.y})`} opacity="0.78" pointerEvents="none">
             <g transform={`rotate(${placementGhost.rot} ${placementGhost.w / 2} ${placementGhost.h / 2})`}>

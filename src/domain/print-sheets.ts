@@ -1,3 +1,4 @@
+import { buildRooms } from './geometry';
 import type { ElectricalCalculation } from './electrical';
 import type { VentilationCalculation } from './ventilation';
 import type { WaterCalculation } from './water';
@@ -76,6 +77,15 @@ export function createPrintSheetData(
   let title: string;
   let metrics: PrintSheetMetric[];
   let tables: PrintSheetTable[];
+  const explication: PrintSheetTable = {
+    title: 'Экспликация помещений',
+    headers: ['№', 'Наименование', 'Площадь, м²'],
+    rows: buildRooms(floor).rooms.map((room, index) => [
+      String(index + 1),
+      room.name,
+      numberText(room.area, 2),
+    ]),
+  };
   if (system === 'elec') {
     const calculation = calculations.electrical;
     if (!calculation) throw new RangeError('Расчёт ЭМ недоступен: исправьте ошибки входных данных.');
@@ -172,6 +182,7 @@ export function createPrintSheetData(
       },
     ];
   }
+  tables = [explication, ...tables];
   const heights = heightRows(floor, system);
   if (!heights.length) heights.push({ name: 'Инженерные точки и трассы не заданы', level: '—', quantity: '—' });
   return {

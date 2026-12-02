@@ -17,7 +17,7 @@ export type PassageFinding = {
   itemIds: string[];
 };
 
-const gapKinds = new Set(['wardrobe', 'cab', 'bed', 'sofa', 'tub', 'washer', 'fridge', 'counter', 'desk']);
+const gapKinds = new Set(['wardrobe', 'cab', 'bed', 'sofa', 'washer', 'fridge', 'counter', 'desk']);
 const swingExempt = new Set(['rug', 'plant', 'lamp', 'tvset', 'screen', 'mirror', 'ac', 'hood', 'shelf', 'towel']);
 
 function bboxGap(a: Item, b: Item): number {

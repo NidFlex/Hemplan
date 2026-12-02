@@ -279,7 +279,7 @@ export default function App() {
     magnet: Boolean(projectSettings?.['physics.wallMagnet'] ?? true),
     alignToWall: Boolean(projectSettings?.['physics.wallsSolid'] ?? true),
     magnetDistance: Number(projectSettings?.['physics.magnetThreshold'] ?? 0.08),
-    wallGap: Number(projectSettings?.['physics.wallGap'] ?? 0.02),
+    wallGap: Number(projectSettings?.['physics.wallGap'] ?? 0),
   }), [projectSettings]);
   const highlightClashes = Boolean(projectSettings?.['physics.itemCollision'] ?? true);
 

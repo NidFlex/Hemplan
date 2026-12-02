@@ -1,4 +1,4 @@
-import { itemPolygon, solidPolygonsIntersect, wallPolygon } from './geometry';
+import { itemPolygon, solidPolygonsIntersect, wallFrame, wallPolygon } from './geometry';
 import type { Floor, Item, Pt } from './types';
 
 const wallMountedKinds = new Set(['ac', 'panel', 'towel', 'hood', 'screen', 'shelf']);
@@ -14,7 +14,7 @@ export type PlacementOptions = {
 };
 
 export const defaultPlacementOptions: PlacementOptions = {
-  magnetDistance: 0.08,
+  magnetDistance: 0.12,
   wallGap: 0,
   magnet: true,
   alignToWall: true,
@@ -97,8 +97,27 @@ function magnetPosition(
   const target = wallMountedKinds.has(item.kind)
     ? wall.thickness / 2 + halfNormal * 0.4
     : wall.thickness / 2 + halfNormal + options.wallGap;
-  const centerX = nearest.x + nx * side * target;
-  const centerY = nearest.y + ny * side * target;
+  let centerX = nearest.x + nx * side * target;
+  let centerY = nearest.y + ny * side * target;
+  // Угловой магнит: вторая перпендикулярная стена — вплотную к обеим
+  for (const other of floor.walls) {
+    if (other.id === wall.id) continue;
+    const frame = wallFrame(other);
+    if (Math.abs(frame.nx * nx + frame.ny * ny) > 0.2) continue;
+    const halfOther = Math.abs(item.w / 2 * (cos * frame.nx + sin * frame.ny)) +
+      Math.abs(item.h / 2 * (-sin * frame.nx + cos * frame.ny));
+    const dotOther = (centerX - other.a.x) * frame.nx + (centerY - other.a.y) * frame.ny;
+    const sideOther = dotOther >= 0 ? 1 : -1;
+    const gapOther = Math.abs(dotOther) - other.thickness / 2 - halfOther;
+    if (gapOther > Math.max(0, options.magnetDistance) || gapOther < -0.14) continue;
+    const targetOther = other.thickness / 2 + halfOther + options.wallGap;
+    const tangent = (centerX - other.a.x) * frame.ux + (centerY - other.a.y) * frame.uy;
+    centerX = other.a.x + frame.ux * tangent + frame.nx * sideOther * targetOther;
+    centerY = other.a.y + frame.uy * tangent + frame.ny * sideOther * targetOther;
+  }
+  const tangentBack = (centerX - wall.a.x) * ux + (centerY - wall.a.y) * uy;
+  centerX = wall.a.x + ux * tangentBack + nx * side * target;
+  centerY = wall.a.y + uy * tangentBack + ny * side * target;
   return { x: centerX - item.w / 2, y: centerY - item.h / 2, rot };
 }
 

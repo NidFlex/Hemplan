@@ -33,7 +33,7 @@ export default function ControlPanel({
     itemCollision: Boolean(settings['physics.itemCollision'] ?? true),
     surfaceSnap: Boolean(settings['physics.surfaceSnap'] ?? false),
     magnetThreshold: Number(settings['physics.magnetThreshold'] ?? 0.08),
-    wallGap: Number(settings['physics.wallGap'] ?? 0.02),
+    wallGap: Number(settings['physics.wallGap'] ?? 0),
   };
 
   // ===== Чтение настроек высоты квартиры =====
