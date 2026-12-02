@@ -78,6 +78,7 @@ interface ElectroplanState {
   // ===== Actions: проекты =====
   setProject: (project: Project | null) => void;
   startProject: (templateId: ProjectTemplateId) => void;
+  startCustomProject: (project: Project) => void;
   openSavedProject: (saved: Project) => void;
   deleteSavedProject: (id: string) => void;
   createExample: () => void;
@@ -179,6 +180,22 @@ export const useStore = create<ElectroplanState>()(
             error: null,
             notice: '',
             history: [next],
+            historyIndex: 0,
+          });
+        },
+
+        startCustomProject: (project) => {
+          get().persistNow();
+          set({
+            project,
+            floorId: project.floors[0]?.id ?? '',
+            selected: null,
+            tool: 'select',
+            planView: '2d',
+            activeSection: 'plan',
+            error: null,
+            notice: '',
+            history: [project],
             historyIndex: 0,
           });
         },

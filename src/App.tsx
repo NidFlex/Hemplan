@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useStore, type Tool } from './state/store';
 import HelpOverlay from './components/HelpOverlay';
 import ObjectConstructor from './components/ObjectConstructor';
+import NewProjectWizard from './components/NewProjectWizard';
 import { cabinetCatalogEntry } from './domain/cabinet';
 import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
@@ -106,7 +107,7 @@ export default function App() {
     history,
     historyIndex,
     setProject,
-    startProject,
+    startCustomProject,
     openSavedProject,
     deleteSavedProject,
     createExample,
@@ -145,6 +146,7 @@ export default function App() {
   } = useStore();
 
   const [gridStep, setGridStep] = useState(0.05);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
   const [constructorItem, setConstructorItem] = useState<Item | undefined>(undefined);
 
@@ -403,7 +405,7 @@ export default function App() {
                   if (event.key === 'Enter') event.currentTarget.blur();
                 }}
               />
-              <button className="example-button new-project-button" type="button" onClick={() => startProject('blank')}>＋ Новый проект</button>
+              <button className="example-button new-project-button" type="button" onClick={() => setWizardOpen(true)}>＋ Новый проект</button>
               <nav className="workspace-navigation" aria-label="Разделы проекта">
                 {workspaceSections.map(section => (
                   <button
@@ -443,7 +445,7 @@ export default function App() {
               <div className="eyebrow">ЛОКАЛЬНЫЕ ПРОЕКТЫ</div>
               <h1>Инженерный<br />план начинается здесь.</h1>
               <p className="intro">Создайте проект с нуля, выберите планировку или продолжите работу с сохранённым проектом.</p>
-              <button className="example-button new-project-button" type="button" onClick={() => startProject('blank')}>＋ Новый проект</button>
+              <button className="example-button new-project-button" type="button" onClick={() => setWizardOpen(true)}>＋ Новый проект</button>
               <button className="example-button" type="button" onClick={createExample}>Открыть демо-проект <span>↗</span></button>
               <label className={`upload-card ${loading ? 'is-loading' : ''}`}>
                 <input
@@ -959,7 +961,7 @@ export default function App() {
                   <h2>Создайте или откройте проект</h2>
                   <p>Проекты сохраняются локально в браузере. Рабочие разделы не смешиваются: переключайтесь между планом, инженерными системами и аудитом слева.</p>
                 </div>
-                <button className="primary-action" type="button" onClick={() => startProject('blank')}>＋ Новый проект</button>
+                <button className="primary-action" type="button" onClick={() => setWizardOpen(true)}>＋ Новый проект</button>
               </div>
               {error && <div className="error-box" role="alert"><strong>Не удалось выполнить действие</strong><span>{error}</span></div>}
               {storageError && <div className="error-box" role="alert"><strong>Проблема хранилища</strong><span>{storageError}</span></div>}
@@ -1023,6 +1025,16 @@ export default function App() {
       )}
 
       {helpOpen && <HelpOverlay onClose={closeHelp} />}
+
+      {wizardOpen && (
+        <NewProjectWizard
+          onCreate={project => {
+            startCustomProject(project);
+            setWizardOpen(false);
+          }}
+          onClose={() => setWizardOpen(false)}
+        />
+      )}
 
       {constructorOpen && (
         <div className="catalog-modal-backdrop" onClick={() => setConstructorOpen(false)}>

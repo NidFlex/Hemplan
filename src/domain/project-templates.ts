@@ -87,10 +87,12 @@ function createTemplateDocument(templateId: ProjectTemplateId) {
       { id: 'wall-5', a: { x: 0, y: 3.4 }, b: { x: 2.4, y: 3.4 }, t: 0.12, kind: 'part', h: 2.7 },
       { id: 'wall-6', a: { x: 2.4, y: 3.4 }, b: { x: 2.4, y: 5.5 }, t: 0.12, kind: 'part', h: 2.7 },
       { id: 'wall-7', a: { x: 2.4, y: 0 }, b: { x: 2.4, y: 2 }, t: 0.12, kind: 'part', h: 2.7 },
+      { id: 'wall-8', a: { x: 2.4, y: 2 }, b: { x: 2.4, y: 3.4 }, t: 0.12, kind: 'part', h: 2.7 },
     );
     document.opens.push(
       { id: 'door-1', wall: 'wall-5', type: 'door', off: 1.2, w: 0.8, h: 2.05, sill: 0, side: 1, hinge: 'a', label: 'Санузел', gap: 20 },
       { id: 'door-2', wall: 'wall-7', type: 'door', off: 1, w: 0.9, h: 2.05, sill: 0, side: 1, hinge: 'a', label: 'Комната', gap: 20 },
+      { id: 'door-3', wall: 'wall-8', type: 'door', off: 0.7, w: 0.8, h: 2.05, sill: 0, side: 1, hinge: 'a', label: 'Кухня-комната', gap: 20 },
     );
     document.names['1.2_4.4'] = 'Санузел';
     document.names['5_2.7'] = 'Комната';
