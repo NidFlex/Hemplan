@@ -103,6 +103,48 @@
 .plan-summary { margin: -7px 0 16px; display: flex; flex-wrap: wrap; gap: 7px; }
 .plan-summary span { padding: 6px 9px; border: 1px solid #ffffff0f; border-radius: 99px; color: #94a1b5; background: #111a27; font: 9px 'DM Mono', monospace; }
 .editor-tools { min-height: 41px; margin-bottom: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.tool-cluster { display: flex; gap: 3px; padding: 3px; background: #ffffff07; border: 1px solid #ffffff0d; border-radius: 10px; }
+.editor-tools button { display: inline-flex; align-items: center; gap: 6px; }
+.tool-icon { width: 12px; height: 12px; flex: none; opacity: .85; }
+.tool-menu { position: relative; }
+.tool-menu-backdrop { position: fixed; inset: 0; z-index: 29; }
+.tool-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  min-width: 200px;
+  padding: 6px;
+  background: #0c1420f8;
+  border: 1px solid #293749;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px #000a;
+}
+.tool-menu-panel button { width: 100%; justify-content: flex-start; }
+.tool-menu-panel button.danger { color: #ffb3c0; }
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 46px;
+  transform: translateX(-50%);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, 92vw);
+  padding: 8px 12px;
+  background: #16202ef2;
+  border: 1px solid #3a4c76;
+  border-radius: 99px;
+  box-shadow: 0 10px 30px #000a;
+  color: #e9f0ff;
+  font-size: 11px;
+}
+.toast button { padding: 4px 10px; border-radius: 99px; border: 1px solid #57e6bf; background: #142823; color: #57e6bf; font-size: 10px; cursor: pointer; flex: none; }
+.toast button.ghost { border-color: transparent; background: none; color: #8290a5; }
+:focus-visible { outline: 2px solid #57e6bf; outline-offset: 2px; }
 .editor-tools button, .plan-actions button, .plan-footer button { border: 1px solid #283749; border-radius: 6px; padding: 7px 11px; background: #111a27; color: #b7c3d5; cursor: pointer; font-size: 10px; }
 .editor-tools button.active { border-color: #3a8778; color: #73e5cb; background: #142823; }
 .plan-view-toggle { display: flex; gap: 4px; padding: 3px; border: 1px solid #293749; border-radius: 7px; background: #0c1420; }
@@ -580,9 +622,15 @@
   .sheet-table tr { break-inside: avoid; }
   .sheet-stamp { break-inside: avoid; }
 }
+@media (max-width: 780px) {
+  .editor-tools button { min-height: 34px; }
+  .toast { bottom: 56px; }
+}
 @media (max-width: 560px) {
   .editor-tools { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
   .editor-tools button { flex: none; }
+  .tool-cluster { flex: none; }
+  .tool-menu { flex: none; }
   .editor-tools > span { display: none; }
   .tool-separator { flex: none; }
   .plan-toolbar { flex-wrap: wrap; }

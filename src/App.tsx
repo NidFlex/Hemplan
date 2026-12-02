@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type Tool } from './state/store';
 import HelpOverlay from './components/HelpOverlay';
 import ObjectConstructor from './components/ObjectConstructor';
@@ -87,6 +87,28 @@ function downloadProject(project: Project) {
   URL.revokeObjectURL(url);
 }
 
+function ToolIcon({ name }: { name: string }) {
+  const paths: Record<string, string> = {
+    cursor: 'M2 1 L10 6 L6 7 L5 11 Z',
+    trash: 'M2 3 H10 M4 3 V10 H8 V3 M5 1 H7',
+    ruler: 'M1 8 L8 1 M3 6 L4 7 M5 4 L6 5 M7 2 L8 3',
+    wall: 'M1 4.5 H11 V7.5 H1 Z',
+    room: 'M1.5 1.5 H10.5 V10.5 H1.5 Z',
+    poly: 'M2 10 V4 L6 1 L10 4 V10 Z',
+    chain: 'M1 9 H4 V4 H8 V9 H11',
+    route: 'M1 10 H5 V2 H10',
+    trunk: 'M1 6 H11 M3 3 V9 M6 3 V9 M9 3 V9',
+    catalog: 'M1.5 1.5 H10.5 V10.5 H1.5 Z M1.5 4.5 H10.5 M4.5 4.5 V10.5',
+    wand: 'M2 10 L8 4 M8 1 V4 M6.5 2.5 H9.5 M10 6 V9 M8.5 7.5 H11.5',
+    help: 'M6 1 A5 5 0 1 0 6 11 A5 5 0 1 0 6 1 M4.6 4.6 A1.5 1.5 0 1 1 6 6.4 V7.2 M6 9 V9.2',
+  };
+  return (
+    <svg className="tool-icon" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+      <path d={paths[name] ?? paths.cursor} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export default function App() {
   const {
     project,
@@ -147,6 +169,15 @@ export default function App() {
 
   const [gridStep, setGridStep] = useState(0.05);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [autoMenuOpen, setAutoMenuOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+
+  function notify(message: string) {
+    setToast(message);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 4500);
+  }
   const [wizardOpen, setWizardOpen] = useState(false);
   const [constructorOpen, setConstructorOpen] = useState(false);
   const [constructorItem, setConstructorItem] = useState<Item | undefined>(undefined);
@@ -511,25 +542,38 @@ export default function App() {
                     </div>
                     {planView === '2d' ? (
                       <>
-                        <button className={tool === 'select' ? 'active' : ''} type="button" title="V · тяга объектов, угловые квадраты меняют размер" onClick={() => setTool('select')}>Выбор</button>
-                        <button className={tool === 'wall' ? 'active' : ''} type="button" title="W · зажмите и протяните ортогональную стену" onClick={() => setTool('wall')}>Стена</button>
-                        <button className={tool === 'room' ? 'active' : ''} type="button" title="R · клики по углам комнаты, Enter завершает" onClick={() => setTool('room')}>Комната</button>
-                        <button className={tool === 'poly' ? 'active' : ''} type="button" title="C · свой контур-призма, Enter замыкает" onClick={() => setTool('poly')}>Контур</button>
-                        <button className={tool === 'contour' ? 'active' : ''} type="button" title="Цепочка стен кликами, Enter завершает" onClick={() => setTool('contour')}>Цепь стен</button>
-                        <button className={tool === 'measure' ? 'active' : ''} type="button" title="M · два клика — расстояние" onClick={() => setTool('measure')}>Рулетка</button>
-                        <button className={tool === 'delete' ? 'active' : ''} type="button" title="X · клик по объекту удаляет его" onClick={() => setTool('delete')}>Снос</button>
-                        <button className={tool === 'route' ? 'active' : ''} type="button" title="Тяните участок или колено трассы, клик рядом добавляет колено" onClick={() => setTool('route')}>Трассы</button>
-                        <button className={tool === 'trunk' ? 'active' : ''} type="button" title="Клик по пучку — уровень и состав магистрали" onClick={() => setTool('trunk')}>Магистрали</button>
-                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}>Каталог</button>
-                        <button type="button" title="Справка, обучение и горячие клавиши" onClick={() => setHelpOpen(true)}>Обучение</button>
-
-                        <div className="tool-separator" />
-
-                        <button type="button" onClick={runAutoRoute}>Авторазводка</button>
-                        <button type="button" onClick={runBuildTrunks}>Магистрали</button>
-                        <button type="button" onClick={runAutoWater}>Автокомплект ВК</button>
-                        <button type="button" onClick={runAutoVentilation}>Автокомплект ОВ</button>
-                        <button type="button" onClick={runClearRoutes}>Очистить трассы</button>
+                        <div className="tool-cluster" role="group" aria-label="Выбор и правка">
+                          <button className={tool === 'select' ? 'active' : ''} type="button" aria-pressed={tool === 'select'} title="V · тяга объектов, угловые квадраты меняют размер" onClick={() => setTool('select')}><ToolIcon name="cursor" />Выбор</button>
+                          <button className={tool === 'delete' ? 'active' : ''} type="button" aria-pressed={tool === 'delete'} title="X · клик по объекту удаляет его, отмена — Ctrl+Z" onClick={() => setTool('delete')}><ToolIcon name="trash" />Удалить</button>
+                          <button className={tool === 'measure' ? 'active' : ''} type="button" aria-pressed={tool === 'measure'} title="M · два клика — расстояние" onClick={() => setTool('measure')}><ToolIcon name="ruler" />Рулетка</button>
+                        </div>
+                        <div className="tool-cluster" role="group" aria-label="Рисование">
+                          <button className={tool === 'wall' ? 'active' : ''} type="button" aria-pressed={tool === 'wall'} title="W · зажмите и протяните стену, Shift — любой угол" onClick={() => setTool('wall')}><ToolIcon name="wall" />Стена</button>
+                          <button className={tool === 'room' ? 'active' : ''} type="button" aria-pressed={tool === 'room'} title="R · клики по углам комнаты, Enter завершает" onClick={() => setTool('room')}><ToolIcon name="room" />Комната</button>
+                          <button className={tool === 'poly' ? 'active' : ''} type="button" aria-pressed={tool === 'poly'} title="C · свой контур-призма, Enter замыкает" onClick={() => setTool('poly')}><ToolIcon name="poly" />Свой контур</button>
+                          <button className={tool === 'contour' ? 'active' : ''} type="button" aria-pressed={tool === 'contour'} title="Цепочка стен кликами, Enter завершает" onClick={() => setTool('contour')}><ToolIcon name="chain" />Цепь стен</button>
+                        </div>
+                        <div className="tool-cluster" role="group" aria-label="Инженерные трассы">
+                          <button className={tool === 'route' ? 'active' : ''} type="button" aria-pressed={tool === 'route'} title="Тяните участок или колено трассы, клик рядом добавляет колено" onClick={() => setTool('route')}><ToolIcon name="route" />Трассы</button>
+                          <button className={tool === 'trunk' ? 'active' : ''} type="button" aria-pressed={tool === 'trunk'} title="Клик по пучку — уровень и состав магистрали" onClick={() => setTool('trunk')}><ToolIcon name="trunk" />Пучки</button>
+                        </div>
+                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}><ToolIcon name="catalog" />Каталог</button>
+                        <div className="tool-menu">
+                          <button type="button" aria-expanded={autoMenuOpen} aria-haspopup="menu" title="Автоматические операции инженерии" onClick={() => setAutoMenuOpen(current => !current)}><ToolIcon name="wand" />Авто ▾</button>
+                          {autoMenuOpen && (
+                            <>
+                              <div className="tool-menu-backdrop" onClick={() => setAutoMenuOpen(false)} />
+                              <div className="tool-menu-panel" role="menu">
+                                <button type="button" role="menuitem" onClick={() => { runAutoRoute(); setAutoMenuOpen(false); }}>Авторазводка электрики</button>
+                                <button type="button" role="menuitem" onClick={() => { runBuildTrunks(); setAutoMenuOpen(false); }}>Собрать пучки трасс</button>
+                                <button type="button" role="menuitem" onClick={() => { runAutoWater(); setAutoMenuOpen(false); }}>Автокомплект ВК</button>
+                                <button type="button" role="menuitem" onClick={() => { runAutoVentilation(); setAutoMenuOpen(false); }}>Автокомплект ОВ</button>
+                                <button type="button" role="menuitem" className="danger" onClick={() => { runClearRoutes(); setAutoMenuOpen(false); }}>Очистить трассы…</button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                        <button type="button" title="Справка, обучение и горячие клавиши" onClick={() => setHelpOpen(true)}><ToolIcon name="help" />Обучение</button>
 
                         <div className="tool-separator" />
 
@@ -602,6 +646,7 @@ export default function App() {
                         onOpenWizard={() => setWizardOpen(true)}
                         onSetTool={setTool}
                         onOpenCatalog={() => setCatalogOpen(true)}
+                        onNotify={notify}
                         showHeatmap={showHeatmap}
                         showLegend={Boolean(project.settings['plan.legend'] ?? true)}
                         onToggleLegend={() => updateSetting('plan.legend', !(project.settings['plan.legend'] ?? true))}
@@ -1036,6 +1081,16 @@ export default function App() {
           planSvg={printSheet.planSvg}
           onClose={() => setPrintSheet(null)}
         />
+      )}
+
+      {toast && (
+        <div className="toast" role="status">
+          <span>{toast}</span>
+          {historyIndex > 0 && (
+            <button type="button" onClick={() => { undo(); setToast(null); }}>Отменить</button>
+          )}
+          <button type="button" className="ghost" aria-label="Скрыть уведомление" onClick={() => setToast(null)}>×</button>
+        </div>
       )}
 
       {helpOpen && <HelpOverlay onClose={closeHelp} />}

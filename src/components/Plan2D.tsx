@@ -70,6 +70,7 @@ type Props = {
   onOpenWizard?: () => void;
   onSetTool?: (tool: Tool) => void;
   onOpenCatalog?: () => void;
+  onNotify?: (message: string) => void;
   showHeatmap?: boolean;
   showLegend?: boolean;
   onToggleLegend?: () => void;
@@ -289,7 +290,7 @@ function ventSymbol(node: VentNode) {
 export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet, gridStep,
   onSelect, onChange, onCancelPlacement, onSaveToLibrary, onEditObject, onPrintSheet,
-  onOpenWizard, onSetTool, onOpenCatalog,
+  onOpenWizard, onSetTool, onOpenCatalog, onNotify,
   showHeatmap = false,
   showLegend = true,
   onToggleLegend,
@@ -1090,7 +1091,10 @@ export default function Plan2D({
 
   function deleteSelected() {
     if (!selected) return;
+    const label = selectedItem?.label ?? selectedNode?.label ?? selectedWaterNode?.note
+      ?? selectedVentNode?.note ?? selectedShaft?.label ?? selectedTrunk?.label ?? 'Объект';
     deleteById(selected.kind, selected.id);
+    onNotify?.(`Удалено: ${label} · Ctrl+Z — вернуть`);
   }
 
   function detachMemberFromTrunk(memberId: string) {
@@ -1203,6 +1207,7 @@ export default function Plan2D({
     onSelect({ kind: 'item', id: item.id });
     setPolyPreview(null);
     setPlacementMessage('Контур создан · задайте высоту в инспекторе');
+    onNotify?.('Контур создан · задайте высоту в панели объекта');
   }
 
   function rotateSelectedItem(delta: number) {
@@ -1224,6 +1229,7 @@ export default function Plan2D({
     };
     onChange(current => ({ ...current, items: [...current.items, copy] }));
     onSelect({ kind: 'item', id: copy.id });
+    onNotify?.(`Дубликат: ${copy.label}`);
   }
 
   let menuCenter: { x: number; y: number; title: string } | null = null;
