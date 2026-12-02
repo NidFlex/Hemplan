@@ -129,6 +129,16 @@ export function itemSymbol(item: Item, fill: string, stroke: string) {
       );
     case 'towel':
       return (<>{base}{[0, 1, 2, 3].map(index => <line key={index} x1={w * 0.1} y1={h * (0.2 + index * 0.2)} x2={w * 0.9} y2={h * (0.2 + index * 0.2)} stroke="#e18a64" strokeWidth="0.018" />)}</>);
+    case 'stairs':
+      return (
+        <>
+          {base}
+          {Array.from({ length: 8 }, (_, index) => (
+            <line key={index} x1={w * 0.06} y1={h * (index + 1) / 9} x2={w * 0.94} y2={h * (index + 1) / 9} stroke={stroke} strokeWidth="0.02" />
+          ))}
+          <line x1={w / 2} y1={h * 0.08} x2={w / 2} y2={h * 0.92} stroke={stroke} strokeWidth="0.016" strokeDasharray=".06 .05" />
+        </>
+      );
     default:
       return base;
   }

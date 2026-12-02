@@ -67,6 +67,7 @@ type Props = {
   onCancelPlacement: () => void;
   onSaveToLibrary: (item: Item) => void;
   onEditObject: (item: Item) => void;
+  onCutList?: (item: Item) => void;
   onOpenWizard?: () => void;
   onSetTool?: (tool: Tool) => void;
   onOpenCatalog?: () => void;
@@ -289,7 +290,7 @@ function ventSymbol(node: VentNode) {
 
 export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet, gridStep,
-  onSelect, onChange, onCancelPlacement, onSaveToLibrary, onEditObject, onPrintSheet,
+  onSelect, onChange, onCancelPlacement, onSaveToLibrary, onEditObject, onCutList, onPrintSheet,
   onOpenWizard, onSetTool, onOpenCatalog, onNotify,
   showHeatmap = false,
   showLegend = true,
@@ -1770,6 +1771,7 @@ export default function Plan2D({
             onRotate={rotateSelectedItem}
             onSaveLibrary={onSaveToLibrary}
             onEditObject={onEditObject}
+            onCutList={onCutList}
           />
         )}
         {floor.walls.length === 0 && !emptyHintDismissed && (

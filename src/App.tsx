@@ -5,6 +5,8 @@ import ObjectConstructor from './components/ObjectConstructor';
 import NewProjectWizard from './components/NewProjectWizard';
 import CoachTour from './components/CoachTour';
 import CommandPalette, { type Command } from './components/CommandPalette';
+import CutListDialog from './components/CutListDialog';
+import { moduleFromItem } from './domain/cutlist';
 import { cabinetCatalogEntry } from './domain/cabinet';
 import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
@@ -175,6 +177,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [cutListItem, setCutListItem] = useState<Item | null>(null);
   const [saveState, setSaveState] = useState<'saving' | 'saved' | 'error'>('saved');
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -703,6 +706,7 @@ export default function App() {
                         onCancelPlacement={cancelCatalogPlacement}
                         onSaveToLibrary={saveSelectedItemToLibrary}
                         onEditObject={item => openConstructor(item)}
+                        onCutList={item => setCutListItem(item)}
                         onOpenWizard={() => setWizardOpen(true)}
                         onSetTool={setTool}
                         onOpenCatalog={() => setCatalogOpen(true)}
@@ -1157,6 +1161,11 @@ export default function App() {
       {helpOpen && <HelpOverlay onClose={closeHelp} onTour={() => setTourOpen(true)} />}
 
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+
+      {cutListItem && (() => {
+        const cutModule = moduleFromItem(cutListItem);
+        return cutModule ? <CutListDialog module={cutModule} onClose={() => setCutListItem(null)} /> : null;
+      })()}
       {tourOpen && <CoachTour onClose={() => setTourOpen(false)} />}
 
       {wizardOpen && (

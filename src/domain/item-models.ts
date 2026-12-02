@@ -94,6 +94,14 @@ export function buildItemParts(item: Item, baseColor: string): ItemPart[] {
           mixColor(baseColor, '#ffffff', 0.16), 0.004,
         )),
       ];
+    case 'stairs': {
+      const steps = 8;
+      return Array.from({ length: steps }, (_, index) => box(
+        0, index * h / steps, w, h / steps,
+        z0 + index * height / steps, z0 + (index + 1) * height / steps,
+        shade(baseColor, 0.8 + index * 0.03),
+      ));
+    }
     case 'fridge':
     case 'wardrobe':
     case 'cab':

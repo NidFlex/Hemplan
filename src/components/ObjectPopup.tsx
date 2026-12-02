@@ -16,11 +16,12 @@ type Props = {
   onRotate: (delta: number) => void;
   onSaveLibrary: (item: Item) => void;
   onEditObject: (item: Item) => void;
+  onCutList?: (item: Item) => void;
 };
 
 export default function ObjectPopup({
   floor, circuits, selected, style, onChange,
-  onDelete, onDuplicate, onRotate, onSaveLibrary, onEditObject,
+  onDelete, onDuplicate, onRotate, onSaveLibrary, onEditObject, onCutList,
 }: Props) {
   const item = selected.kind === 'item' ? floor.items.find(candidate => candidate.id === selected.id) : undefined;
   const node = selected.kind === 'node' ? floor.nodes.find(candidate => candidate.id === selected.id) : undefined;
@@ -196,6 +197,9 @@ export default function ObjectPopup({
             <button type="button" onClick={() => onRotate(-15)}>⟲ 15°</button>
             <button type="button" onClick={() => onSaveLibrary(item)}>В библиотеку</button>
             <button type="button" className="wide" onClick={() => onEditObject(item)}>Конструктор</button>
+            {onCutList && (item.module || ['wardrobe', 'cab', 'commode', 'desk'].includes(item.kind)) && (
+              <button type="button" className="wide" title="Детали, кромка, крепёж и карта листов ЛДСП" onClick={() => onCutList(item)}>План распила</button>
+            )}
           </>
         )}
         <button type="button" className="plan-context-delete wide" onClick={onDelete}>Удалить</button>

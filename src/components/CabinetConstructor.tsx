@@ -13,6 +13,7 @@ import {
   type CabinetSection,
 } from '../domain/cabinet';
 import CabinetPreview3D from './CabinetPreview3D';
+import CutListDialog from './CutListDialog';
 
 type Props = {
   initialModule?: CabinetModule;
@@ -25,6 +26,7 @@ type Props = {
 export default function CabinetConstructor({ initialModule, embedded = false, onSave, onPlace, onClose }: Props) {
   const [module, setModule] = useState(() => initialModule ? cloneCabinetModule(initialModule) : createCabinetModule());
   const [saved, setSaved] = useState(false);
+  const [cutOpen, setCutOpen] = useState(false);
 
   function update<K extends keyof CabinetModule>(key: K, value: CabinetModule[K]) {
     setModule(current => ({ ...current, [key]: value }));
@@ -91,8 +93,10 @@ export default function CabinetConstructor({ initialModule, embedded = false, on
           </fieldset>
         ))}
       </div>
+      {cutOpen && <CutListDialog module={module} onClose={() => setCutOpen(false)} />}
       <footer className="cabinet-actions">
         {saved && <span role="status">Модуль сохранён в библиотеку проекта</span>}
+        <button type="button" title="Детали, кромка, крепёж и карта листов ЛДСП" onClick={() => setCutOpen(true)}>План распила</button>
         <button type="button" onClick={onClose}>Отмена</button>
         <button type="button" onClick={() => { onSave(cloneCabinetModule(module)); setSaved(true); }}>Сохранить в библиотеку</button>
         <button type="button" className="primary" onClick={() => onPlace(cloneCabinetModule(module))}>Разместить на плане</button>
