@@ -1248,6 +1248,14 @@ export default function Plan2D({
         }}
         onBlur={() => { spaceRef.current = false; }}
         onPointerLeave={() => setPlacePointer(null)}
+        onDoubleClick={event => {
+          if (tool !== 'select') return;
+          const target = event.target as Element;
+          if (target.closest('[data-resize-corner]')) return;
+          const group = target.closest<SVGElement>('[data-kind="item"]');
+          const item = group ? floor.items.find(candidate => candidate.id === group.dataset.id) : undefined;
+          if (item) onEditObject(item);
+        }}
         onContextMenu={event => event.preventDefault()}
         onKeyDown={event => {
           if (event.code === 'Space') { spaceRef.current = true; event.preventDefault(); }
