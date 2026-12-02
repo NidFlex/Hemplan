@@ -66,6 +66,9 @@ type Props = {
   onCancelPlacement: () => void;
   onSaveToLibrary: (item: Item) => void;
   onEditObject: (item: Item) => void;
+  onOpenWizard?: () => void;
+  onSetTool?: (tool: Tool) => void;
+  onOpenCatalog?: () => void;
   showHeatmap?: boolean;
   showLegend?: boolean;
   onToggleLegend?: () => void;
@@ -297,6 +300,7 @@ function ventSymbol(node: VentNode) {
 export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet, gridStep,
   onSelect, onChange, onCancelPlacement, onSaveToLibrary, onEditObject, onPrintSheet,
+  onOpenWizard, onSetTool, onOpenCatalog,
   showHeatmap = false,
   showLegend = true,
   onToggleLegend,
@@ -313,6 +317,7 @@ export default function Plan2D({
   const [contourPreview, setContourPreview] = useState<Pt[] | null>(null);
   const [polyPreview, setPolyPreview] = useState<Pt[] | null>(null);
   const [interacting, setInteracting] = useState(false);
+  const [emptyHintDismissed, setEmptyHintDismissed] = useState(false);
   const [measurePreview, setMeasurePreview] = useState<{ start: Pt; end: Pt } | null>(null);
   const [placementMessage, setPlacementMessage] = useState('');
   const [trunkMemberSelectionState, setTrunkMemberSelectionState] = useState({ trunkId: '', memberId: '' });
@@ -1736,6 +1741,29 @@ export default function Plan2D({
             onSaveLibrary={onSaveToLibrary}
             onEditObject={onEditObject}
           />
+        )}
+        {floor.walls.length === 0 && !emptyHintDismissed && (
+          <div className="plan-empty-hint">
+            <strong>План пуст — с чего начать?</strong>
+            <ol>
+              <li><b>Мастер проекта</b>: шаблон, габариты, названия помещений и инженерия по шагам.</li>
+              <li>Или начертите контур сами: <b>Стена</b> (Shift — произвольный угол) или <b>Комната</b> — прямоугольник кликами, Enter завершает.</li>
+              <li>Затем <b>Каталог</b>: мебель и инженерные точки с призраком размещения; проводку соберёт «Авторазводка».</li>
+            </ol>
+            <div className="plan-empty-actions">
+              <button type="button" onClick={onOpenWizard}>Мастер проекта</button>
+              <button type="button" onClick={() => onSetTool?.('wall')}>Начать со стен</button>
+              <button type="button" onClick={() => onSetTool?.('room')}>Комната</button>
+              <button type="button" className="ghost" onClick={() => setEmptyHintDismissed(true)}>Скрыть</button>
+            </div>
+          </div>
+        )}
+        {floor.walls.length > 0 && floor.items.length === 0 && floor.nodes.length === 0 && !emptyHintDismissed && (
+          <div className="plan-empty-hint compact">
+            <span>Контур готов — добавьте мебель и точки из каталога; инженерию соберут «Авторазводка» и «Автокомплект ВК/ОВ».</span>
+            <button type="button" onClick={onOpenCatalog}>Открыть каталог</button>
+            <button type="button" className="ghost" aria-label="Скрыть подсказку" onClick={() => setEmptyHintDismissed(true)}>×</button>
+          </div>
         )}
         <div className={`plan-legend${showLegend ? '' : ' collapsed'}`}>
           <button

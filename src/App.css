@@ -180,6 +180,40 @@
 .help-modal footer { padding: 10px 16px; border-top: 1px solid #2b3a5c; display: flex; justify-content: flex-end; }
 .help-modal footer .primary { padding: 7px 14px; background: #1d3a2f; border: 1px solid #57e6bf; border-radius: 7px; color: #57e6bf; font-size: 11px; cursor: pointer; }
 .plan-canvas-wrap { position: relative; }
+.plan-empty-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: min(430px, 86%);
+  padding: 14px 16px;
+  background: #0c1420f2;
+  border: 1px solid #3a4c76;
+  border-radius: 12px;
+  box-shadow: 0 12px 36px #000a;
+  display: grid;
+  gap: 10px;
+}
+.plan-empty-hint > strong { color: #57e6bf; font-size: 12px; }
+.plan-empty-hint ol { margin-left: 18px; display: grid; gap: 6px; color: #c6d2e2; font-size: 11px; line-height: 1.45; }
+.plan-empty-hint b { color: #e9f0ff; }
+.plan-empty-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plan-empty-actions button { padding: 6px 10px; background: #1d3a2f; border: 1px solid #57e6bf; border-radius: 6px; color: #57e6bf; font-size: 10px; cursor: pointer; }
+.plan-empty-actions button.ghost { background: none; border-color: #293749; color: #8290a5; }
+.plan-empty-hint.compact {
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  width: min(560px, 92%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.plan-empty-hint.compact span { flex: 1; color: #c6d2e2; font-size: 10px; line-height: 1.4; }
+.plan-empty-hint.compact button { padding: 5px 9px; background: #1d3a2f; border: 1px solid #57e6bf; border-radius: 6px; color: #57e6bf; font-size: 10px; cursor: pointer; flex: none; }
+.plan-empty-hint.compact button.ghost { background: none; border-color: #293749; color: #8290a5; }
 .plan-legend { position: absolute; left: 10px; bottom: 10px; z-index: 4; padding: 6px 8px; background: #0c1420e6; border: 1px solid #293749; border-radius: 8px; backdrop-filter: blur(4px); }
 .plan-legend > button { padding: 2px 4px; background: none; border: none; color: #9aa8bb; font: 9px 'DM Mono', monospace; letter-spacing: .06em; cursor: pointer; }
 .plan-legend > button:hover { color: #57e6bf; }

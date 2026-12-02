@@ -590,6 +590,9 @@ export default function App() {
                         onCancelPlacement={cancelCatalogPlacement}
                         onSaveToLibrary={saveSelectedItemToLibrary}
                         onEditObject={item => openConstructor(item)}
+                        onOpenWizard={() => setWizardOpen(true)}
+                        onSetTool={setTool}
+                        onOpenCatalog={() => setCatalogOpen(true)}
                         showHeatmap={showHeatmap}
                         showLegend={Boolean(project.settings['plan.legend'] ?? true)}
                         onToggleLegend={() => updateSetting('plan.legend', !(project.settings['plan.legend'] ?? true))}
