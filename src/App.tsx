@@ -4,6 +4,7 @@ import HelpOverlay from './components/HelpOverlay';
 import ObjectConstructor from './components/ObjectConstructor';
 import NewProjectWizard from './components/NewProjectWizard';
 import CoachTour from './components/CoachTour';
+import InteractiveTutorial from './components/InteractiveTutorial';
 import CommandPalette, { type Command } from './components/CommandPalette';
 import CutListDialog from './components/CutListDialog';
 import { moduleFromItem } from './domain/cutlist';
@@ -176,6 +177,22 @@ export default function App() {
   const [autoMenuOpen, setAutoMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
+  const [tutorialOn, setTutorialOn] = useState(() => {
+    try {
+      return (localStorage.getItem('electroplan.tutorial') ?? 'on') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+
+  function setTutorial(on: boolean) {
+    setTutorialOn(on);
+    try {
+      localStorage.setItem('electroplan.tutorial', on ? 'on' : 'off');
+    } catch {
+      // приватный режим
+    }
+  }
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [cutListItem, setCutListItem] = useState<Item | null>(null);
   const [saveState, setSaveState] = useState<'saving' | 'saved' | 'error'>('saved');
@@ -609,7 +626,7 @@ export default function App() {
                           <button className={tool === 'measure' ? 'active' : ''} type="button" aria-pressed={tool === 'measure'} title="M · два клика — расстояние" onClick={() => setTool('measure')}><ToolIcon name="ruler" />Рулетка</button>
                         </div>
                         <div className="tool-cluster" role="group" aria-label="Рисование">
-                          <button className={tool === 'wall' ? 'active' : ''} type="button" aria-pressed={tool === 'wall'} title="W · зажмите и протяните стену, Shift — любой угол" onClick={() => setTool('wall')}><ToolIcon name="wall" />Стена</button>
+                          <button className={tool === 'wall' ? 'active' : ''} type="button" aria-pressed={tool === 'wall'} data-tut="wall" title="W · зажмите и протяните стену, Shift — любой угол" onClick={() => setTool('wall')}><ToolIcon name="wall" />Стена</button>
                           <button className={tool === 'room' ? 'active' : ''} type="button" aria-pressed={tool === 'room'} title="R · клики по углам комнаты, Enter завершает" onClick={() => setTool('room')}><ToolIcon name="room" />Комната</button>
                           <button className={tool === 'poly' ? 'active' : ''} type="button" aria-pressed={tool === 'poly'} title="C · свой контур-призма, Enter замыкает" onClick={() => setTool('poly')}><ToolIcon name="poly" />Свой контур</button>
                           <button className={tool === 'contour' ? 'active' : ''} type="button" aria-pressed={tool === 'contour'} title="Цепочка стен кликами, Enter завершает" onClick={() => setTool('contour')}><ToolIcon name="chain" />Цепь стен</button>
@@ -618,9 +635,9 @@ export default function App() {
                           <button className={tool === 'route' ? 'active' : ''} type="button" aria-pressed={tool === 'route'} title="Тяните участок или колено трассы, клик рядом добавляет колено" onClick={() => setTool('route')}><ToolIcon name="route" />Трассы</button>
                           <button className={tool === 'trunk' ? 'active' : ''} type="button" aria-pressed={tool === 'trunk'} title="Клик по пучку — уровень и состав магистрали" onClick={() => setTool('trunk')}><ToolIcon name="trunk" />Пучки</button>
                         </div>
-                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} data-tour="catalog" title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}><ToolIcon name="catalog" />Каталог</button>
+                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} data-tour="catalog" data-tut="catalog" title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}><ToolIcon name="catalog" />Каталог</button>
                         <div className="tool-menu" data-tour="auto">
-                          <button type="button" aria-expanded={autoMenuOpen} aria-haspopup="menu" title="Автоматические операции инженерии" onClick={() => setAutoMenuOpen(current => !current)}><ToolIcon name="wand" />Авто ▾</button>
+                          <button type="button" aria-expanded={autoMenuOpen} aria-haspopup="menu" data-tut="auto" title="Автоматические операции инженерии" onClick={() => setAutoMenuOpen(current => !current)}><ToolIcon name="wand" />Авто ▾</button>
                           {autoMenuOpen && (
                             <>
                               <div className="tool-menu-backdrop" onClick={() => setAutoMenuOpen(false)} />
@@ -636,6 +653,7 @@ export default function App() {
                         </div>
                         <button type="button" title="Справка, обучение и горячие клавиши" onClick={() => setHelpOpen(true)}><ToolIcon name="help" />Обучение</button>
                         <button type="button" title="Тур по интерфейсу с подсветкой элементов" onClick={() => setTourOpen(true)}>Тур</button>
+                        <button type="button" aria-pressed={tutorialOn} title="Пошаговое обучение: включено — ведёт по созданию первого чертежа" onClick={() => setTutorial(!tutorialOn)}>🎓</button>
                         <button type="button" title="Командная палитра · Ctrl+K" onClick={() => setPaletteOpen(true)}>⌘K</button>
 
                         <div className="tool-separator" />
@@ -1084,7 +1102,7 @@ export default function App() {
                   <h2>Создайте или откройте проект</h2>
                   <p>Проекты сохраняются локально в браузере. Рабочие разделы не смешиваются: переключайтесь между планом, инженерными системами и аудитом слева.</p>
                 </div>
-                <button className="primary-action" type="button" onClick={() => setWizardOpen(true)}>＋ Новый проект</button>
+                <button className="primary-action" type="button" data-tut="new" onClick={() => setWizardOpen(true)}>＋ Новый проект</button>
               </div>
               {error && <div className="error-box" role="alert"><strong>Не удалось выполнить действие</strong><span>{error}</span></div>}
               {storageError && <div className="error-box" role="alert"><strong>Проблема хранилища</strong><span>{storageError}</span></div>}
@@ -1167,6 +1185,21 @@ export default function App() {
         return cutModule ? <CutListDialog module={cutModule} onClose={() => setCutListItem(null)} /> : null;
       })()}
       {tourOpen && <CoachTour onClose={() => setTourOpen(false)} />}
+
+      {tutorialOn && project && floor && (
+        <InteractiveTutorial
+          state={{
+            walls: floor.walls.length,
+            doors: floor.openings.filter(opening => opening.type === 'door').length,
+            namedRooms: Object.values(floor.roomNames).filter(name => name.trim()).length,
+            items: floor.items.length,
+            outlets: floor.nodes.filter(node => ['outlet', 'outlet_hi', 'outlet380', 'usb', 'smart'].includes(node.kind)).length,
+            links: floor.links.length,
+            printOpen: printSheet != null,
+          }}
+          onDisable={() => setTutorial(false)}
+        />
+      )}
 
       {wizardOpen && (
         <NewProjectWizard

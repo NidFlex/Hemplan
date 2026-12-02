@@ -233,6 +233,11 @@
 .coach-actions button { padding: 6px 12px; background: #111a27; border: 1px solid #293749; border-radius: 7px; color: #b7c3d5; font-size: 10px; cursor: pointer; }
 .coach-actions button.primary { background: #1d3a2f; border-color: #57e6bf; color: #57e6bf; }
 .coach-actions button.ghost { background: none; border-color: transparent; color: #8290a5; }
+.tutorial-dots { display: flex; gap: 4px; }
+.tutorial-dots i { width: 8px; height: 8px; border-radius: 50%; background: #293749; }
+.tutorial-dots i.done { background: #57e6bf; }
+.tutorial-dots i.current { background: #ffc53d; box-shadow: 0 0 0 3px #ffc53d33; }
+.tutorial-card { z-index: 82; }
 
 .palette-backdrop { position: fixed; inset: 0; z-index: 90; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: #070a12b3; backdrop-filter: blur(4px); }
 .palette { width: min(560px, 94vw); background: #121a2c; border: 1px solid #3a4c76; border-radius: 14px; box-shadow: 0 16px 46px #000c; overflow: hidden; }

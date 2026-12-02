@@ -1296,7 +1296,42 @@ export default function Plan2D({
           if (target.closest('[data-resize-corner]')) return;
           const group = target.closest<SVGElement>('[data-kind="item"]');
           const item = group ? floor.items.find(candidate => candidate.id === group.dataset.id) : undefined;
-          if (item) onEditObject(item);
+          if (item) {
+            onEditObject(item);
+            return;
+          }
+          const svg = svgRef.current;
+          if (!svg) return;
+          const point = getWorldPoint(svg, event.clientX, event.clientY);
+          const wallGroup = target.closest<SVGElement>('[data-kind="wall"]');
+          if (wallGroup) {
+            const wall = floor.walls.find(candidate => candidate.id === wallGroup.dataset.id);
+            if (!wall) return;
+            const dx = wall.b.x - wall.a.x;
+            const dy = wall.b.y - wall.a.y;
+            const length = Math.hypot(dx, dy) || 1;
+            const t = (point.x - wall.a.x) * dx / length + (point.y - wall.a.y) * dy / length;
+            const opening = {
+              id: `door-${crypto.randomUUID()}`,
+              wallId: wall.id,
+              type: 'door' as const,
+              offset: Math.max(0.45, Math.min(length - 0.45, t)),
+              width: 0.8,
+              height: 2.05,
+              sill: 0,
+              side: 1,
+              hinge: 'a' as const,
+              label: 'Дверь',
+            };
+            onChange(current => ({ ...current, openings: [...current.openings, opening] }));
+            onSelect({ kind: 'opening', id: opening.id });
+            onNotify?.('Дверь добавлена · сторона и петли — в панели объекта');
+            return;
+          }
+          const room = rooms.find(candidate =>
+            point.x >= candidate.bbox.x && point.x <= candidate.bbox.x + candidate.bbox.w
+            && point.y >= candidate.bbox.y && point.y <= candidate.bbox.y + candidate.bbox.h);
+          if (room) onSelect({ kind: 'room', id: room.key });
         }}
         onContextMenu={event => event.preventDefault()}
         onKeyDown={event => {
@@ -1971,7 +2006,7 @@ export default function Plan2D({
             </div>
           </div>
         )}
-        <button type="button" title="План электрики с высотами установки розеток и выключателей, без мебели" onClick={() => onPrintSheet('elec')}>Электрика · PDF</button>
+        <button type="button" data-tut="sheet" title="План электрики с высотами установки розеток и выключателей, без мебели" onClick={() => onPrintSheet('elec')}>Электрика · PDF</button>
         <button type="button" title="Лист освещения: группы выключатель→светильники пунктиром, h=900" onClick={() => onPrintSheet('lighting')}>Освещение · PDF</button>
         <button type="button" title="Лист розеток: высоты установки, рамки и посты" onClick={() => onPrintSheet('sockets')}>Розетки · PDF</button>
         <button type="button" title="План водоснабжения и канализации с высотами" onClick={() => onPrintSheet('water')}>Вода и канализация · PDF</button>

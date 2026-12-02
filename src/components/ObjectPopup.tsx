@@ -191,6 +191,19 @@ export default function ObjectPopup({
             <label className="check wide"><input type="checkbox" checked={vent.checkValve} onChange={event => patchVent({ checkValve: event.target.checked })} />Обратный клапан</label>
           </>
         )}
+        {selected.kind === 'room' && (
+          <label className="wide">Название помещения
+            <input
+              value={floor.roomNames[selected.id] ?? ''}
+              placeholder="Кухня, спальня, санузел…"
+              maxLength={40}
+              onChange={event => onChange(current => ({
+                ...current,
+                roomNames: { ...current.roomNames, [selected.id]: event.target.value },
+              }))}
+            />
+          </label>
+        )}
         {shaft && (
           <>
             <label className="wide">Название<input value={shaft.label} maxLength={80} onChange={event => patchShaft({ label: event.target.value })} /></label>
