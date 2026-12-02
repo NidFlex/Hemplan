@@ -3,6 +3,8 @@ import { useStore, type Tool } from './state/store';
 import HelpOverlay from './components/HelpOverlay';
 import ObjectConstructor from './components/ObjectConstructor';
 import NewProjectWizard from './components/NewProjectWizard';
+import CoachTour from './components/CoachTour';
+import CommandPalette, { type Command } from './components/CommandPalette';
 import { cabinetCatalogEntry } from './domain/cabinet';
 import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
@@ -171,6 +173,9 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [autoMenuOpen, setAutoMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [saveState, setSaveState] = useState<'saving' | 'saved' | 'error'>('saved');
   const toastTimer = useRef<number | undefined>(undefined);
 
   function notify(message: string) {
@@ -198,10 +203,48 @@ export default function App() {
     setHelpOpen(false);
     try {
       localStorage.setItem('electroplan.helpSeen', '1');
+      if (localStorage.getItem('electroplan.tourSeen') !== '1') setTourOpen(true);
     } catch {
       // localStorage недоступен (приватный режим) — справку просто закрываем
     }
   }
+
+  const commands: Command[] = [
+    { id: 'tool-select', label: 'Инструмент: Выбор', hint: 'V', run: () => setTool('select') },
+    { id: 'tool-wall', label: 'Инструмент: Стена', hint: 'W', run: () => setTool('wall') },
+    { id: 'tool-room', label: 'Инструмент: Комната', hint: 'R', run: () => setTool('room') },
+    { id: 'tool-poly', label: 'Инструмент: Свой контур', hint: 'C', run: () => setTool('poly') },
+    { id: 'tool-contour', label: 'Инструмент: Цепь стен', run: () => setTool('contour') },
+    { id: 'tool-measure', label: 'Инструмент: Рулетка', hint: 'M', run: () => setTool('measure') },
+    { id: 'tool-delete', label: 'Инструмент: Удалить', hint: 'X', run: () => setTool('delete') },
+    { id: 'tool-route', label: 'Инструмент: Трассы', run: () => setTool('route') },
+    { id: 'tool-trunk', label: 'Инструмент: Пучки', run: () => setTool('trunk') },
+    { id: 'view-2d', label: 'Вид: 2D план', hint: '1', run: () => setPlanView('2d') },
+    { id: 'view-3d', label: 'Вид: 3D', hint: '2', run: () => { cancelCatalogPlacement(); setPlanView('3d'); } },
+    { id: 'catalog', label: 'Открыть каталог', keywords: 'мебель техника', run: () => setCatalogOpen(true) },
+    { id: 'auto-route', label: 'Авторазводка электрики', hint: 'Авто', run: runAutoRoute },
+    { id: 'auto-trunks', label: 'Собрать пучки трасс', hint: 'Авто', run: runBuildTrunks },
+    { id: 'auto-water', label: 'Автокомплект ВК', hint: 'Авто', run: runAutoWater },
+    { id: 'auto-vent', label: 'Автокомплект ОВ', hint: 'Авто', run: runAutoVentilation },
+    { id: 'auto-clear', label: 'Очистить трассы', hint: 'Авто', run: runClearRoutes },
+    { id: 'wizard', label: 'Мастер нового проекта', run: () => setWizardOpen(true) },
+    { id: 'constructor', label: 'Конструктор объекта', keywords: 'мебель шкаф', run: () => openConstructor() },
+    { id: 'help', label: 'Обучение и горячие клавиши', run: () => setHelpOpen(true) },
+    { id: 'tour', label: 'Тур по интерфейсу', run: () => setTourOpen(true) },
+    { id: 'legend', label: 'Легенда систем: показать/скрыть', run: () => updateSetting('plan.legend', !(project?.settings['plan.legend'] ?? true)) },
+    { id: 'heatmap', label: 'Тепловая карта нагрузки', run: toggleHeatmap },
+    { id: 'undo', label: 'Отменить', hint: 'Ctrl+Z', run: undo },
+    { id: 'redo', label: 'Повторить', hint: 'Ctrl+Shift+Z', run: redo },
+    { id: 'sheet-elec', label: 'PDF-лист: Электрика', run: () => printEngineeringSheet('elec') },
+    { id: 'sheet-water', label: 'PDF-лист: Вода и канализация', run: () => printEngineeringSheet('water') },
+    { id: 'sheet-vent', label: 'PDF-лист: Вентиляция', run: () => printEngineeringSheet('vent') },
+    { id: 'export', label: 'Скачать JSON проекта', run: () => { if (project) downloadProject(project); } },
+    ...workspaceSections.map(section => ({
+      id: `section-${section.id}`,
+      label: `Раздел: ${section.title}`,
+      run: () => setActiveSection(section.id),
+    })),
+  ];
 
   const floor = project?.floors.find(candidate => candidate.id === floorId) ?? project?.floors[0];
   const projectCircuits = project?.circuits;
@@ -317,10 +360,19 @@ export default function App() {
 
   useEffect(() => {
     if (!project) return;
+    const start = window.setTimeout(() => setSaveState('saving'), 0);
     const timer = window.setTimeout(() => {
-      persistNow();
+      try {
+        persistNow();
+        setSaveState('saved');
+      } catch {
+        setSaveState('error');
+      }
     }, 450);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(timer);
+    };
   }, [project, persistNow]);
 
   useEffect(() => {
@@ -336,6 +388,9 @@ export default function App() {
         } else if ((event.key === 'z' && event.shiftKey) || event.key === 'y') {
           event.preventDefault();
           redo();
+        } else if (event.key === 'k' || event.key === 'K') {
+          event.preventDefault();
+          setPaletteOpen(current => !current);
         } else if ((event.key === 'd' || event.key === 'D') && selected?.kind === 'item' && floor) {
           event.preventDefault();
           const source = floor.items.find(item => item.id === selected.id);
@@ -449,7 +504,7 @@ export default function App() {
                 }}
               />
               <button className="example-button new-project-button" type="button" onClick={() => setWizardOpen(true)}>＋ Новый проект</button>
-              <nav className="workspace-navigation" aria-label="Разделы проекта" onClick={() => setSidebarOpen(false)}>
+              <nav className="workspace-navigation" aria-label="Разделы проекта" data-tour="sections" onClick={() => setSidebarOpen(false)}>
                 {workspaceSections.map(section => (
                   <button
                     className={activeSection === section.id ? 'active' : ''}
@@ -545,7 +600,7 @@ export default function App() {
                     </div>
                     {planView === '2d' ? (
                       <>
-                        <div className="tool-cluster" role="group" aria-label="Выбор и правка">
+                        <div className="tool-cluster" role="group" aria-label="Выбор и правка" data-tour="tools">
                           <button className={tool === 'select' ? 'active' : ''} type="button" aria-pressed={tool === 'select'} title="V · тяга объектов, угловые квадраты меняют размер" onClick={() => setTool('select')}><ToolIcon name="cursor" />Выбор</button>
                           <button className={tool === 'delete' ? 'active' : ''} type="button" aria-pressed={tool === 'delete'} title="X · клик по объекту удаляет его, отмена — Ctrl+Z" onClick={() => setTool('delete')}><ToolIcon name="trash" />Удалить</button>
                           <button className={tool === 'measure' ? 'active' : ''} type="button" aria-pressed={tool === 'measure'} title="M · два клика — расстояние" onClick={() => setTool('measure')}><ToolIcon name="ruler" />Рулетка</button>
@@ -560,8 +615,8 @@ export default function App() {
                           <button className={tool === 'route' ? 'active' : ''} type="button" aria-pressed={tool === 'route'} title="Тяните участок или колено трассы, клик рядом добавляет колено" onClick={() => setTool('route')}><ToolIcon name="route" />Трассы</button>
                           <button className={tool === 'trunk' ? 'active' : ''} type="button" aria-pressed={tool === 'trunk'} title="Клик по пучку — уровень и состав магистрали" onClick={() => setTool('trunk')}><ToolIcon name="trunk" />Пучки</button>
                         </div>
-                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}><ToolIcon name="catalog" />Каталог</button>
-                        <div className="tool-menu">
+                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} data-tour="catalog" title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}><ToolIcon name="catalog" />Каталог</button>
+                        <div className="tool-menu" data-tour="auto">
                           <button type="button" aria-expanded={autoMenuOpen} aria-haspopup="menu" title="Автоматические операции инженерии" onClick={() => setAutoMenuOpen(current => !current)}><ToolIcon name="wand" />Авто ▾</button>
                           {autoMenuOpen && (
                             <>
@@ -577,6 +632,8 @@ export default function App() {
                           )}
                         </div>
                         <button type="button" title="Справка, обучение и горячие клавиши" onClick={() => setHelpOpen(true)}><ToolIcon name="help" />Обучение</button>
+                        <button type="button" title="Тур по интерфейсу с подсветкой элементов" onClick={() => setTourOpen(true)}>Тур</button>
+                        <button type="button" title="Командная палитра · Ctrl+K" onClick={() => setPaletteOpen(true)}>⌘K</button>
 
                         <div className="tool-separator" />
 
@@ -1075,6 +1132,7 @@ export default function App() {
           onRedo={redo}
           canUndo={historyIndex > 0}
           canRedo={historyIndex < history.length - 1}
+          saveState={saveState}
         />
       )}
 
@@ -1096,7 +1154,10 @@ export default function App() {
         </div>
       )}
 
-      {helpOpen && <HelpOverlay onClose={closeHelp} />}
+      {helpOpen && <HelpOverlay onClose={closeHelp} onTour={() => setTourOpen(true)} />}
+
+      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+      {tourOpen && <CoachTour onClose={() => setTourOpen(false)} />}
 
       {wizardOpen && (
         <NewProjectWizard

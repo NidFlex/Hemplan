@@ -14,6 +14,7 @@ type Props = {
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  saveState: 'saving' | 'saved' | 'error';
 };
 
 export default function StatusBar({
@@ -26,6 +27,7 @@ export default function StatusBar({
   onRedo,
   canUndo,
   canRedo,
+  saveState,
 }: Props) {
   const passedNorms = auditFindings.filter(f => f.status === 'pass').length;
   const totalNorms = auditFindings.length;
@@ -37,8 +39,11 @@ export default function StatusBar({
   const cost = estimate ? (estimate.total / 1000).toFixed(1) : '0.0';
 
   return (
-    <footer className="status-bar">
+    <footer className="status-bar" data-tour="status">
       <div className="status-metrics">
+        <span className={`save-indicator ${saveState}`} title="Автосохранение проекта в браузере">
+          <i />{saveState === 'saving' ? 'Сохранение…' : saveState === 'error' ? 'Не сохранено' : 'Сохранено'}
+        </span>
         <span className="status-item">
           <span className="status-label">Нормы:</span>
           <span className="status-value">{passedNorms}/{totalNorms}</span>

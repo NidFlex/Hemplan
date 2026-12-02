@@ -1,6 +1,6 @@
 import { systemLegend } from '../domain/legend';
 
-type Props = { onClose: () => void };
+type Props = { onClose: () => void; onTour?: () => void };
 
 const hotkeys: Array<[string, string]> = [
   ['V / W / R', 'Выбор · Стена · Комната'],
@@ -8,6 +8,7 @@ const hotkeys: Array<[string, string]> = [
   ['1 / 2', '2D план · 3D вид'],
   ['Q / E', 'Поворот объекта ±15°'],
   ['Ctrl+D', 'Дубликат выделенного'],
+  ['Ctrl+K', 'Командная палитра'],
   ['Del', 'Удалить выделенное'],
   ['Enter / Esc', 'Замкнуть контур · отмена / снять выделение'],
   ['Shift + тяга стены', 'Стена под произвольным углом'],
@@ -17,7 +18,7 @@ const hotkeys: Array<[string, string]> = [
   ['☰', 'Меню проекта на узких экранах'],
 ];
 
-export default function HelpOverlay({ onClose }: Props) {
+export default function HelpOverlay({ onClose, onTour }: Props) {
   return (
     <div className="help-backdrop" onClick={onClose}>
       <div className="help-modal" role="dialog" aria-label="Обучение Electroplan" onClick={event => event.stopPropagation()}>
@@ -72,6 +73,7 @@ export default function HelpOverlay({ onClose }: Props) {
           </section>
         </div>
         <footer>
+          {onTour && <button type="button" onClick={() => { onClose(); onTour(); }}>Тур по интерфейсу</button>}
           <button type="button" className="primary" onClick={onClose}>Понятно, начинаем</button>
         </footer>
       </div>

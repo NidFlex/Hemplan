@@ -1262,7 +1262,7 @@ export default function Plan2D({
         </div>
       </div>
 
-      <div className="plan-canvas-wrap">
+      <div className="plan-canvas-wrap" data-tour="plan">
       <svg
         ref={svgRef}
         className={`plan-canvas ${tool === 'wall' ? 'drawing-wall' : ''}${tool === 'place' ? ' placing-object' : ''}`}
@@ -1795,7 +1795,7 @@ export default function Plan2D({
             <button type="button" className="ghost" aria-label="Скрыть подсказку" onClick={() => setEmptyHintDismissed(true)}>×</button>
           </div>
         )}
-        <div className={`plan-legend${showLegend ? '' : ' collapsed'}`}>
+        <div className={`plan-legend${showLegend ? '' : ' collapsed'}`} data-tour="legend">
           <button
             type="button"
             onClick={onToggleLegend}
@@ -1814,7 +1814,7 @@ export default function Plan2D({
         </div>
       </div>
 
-      <div className="plan-footer">
+      <div className="plan-footer" data-tour="sheets">
         <span>{tool === 'place' && placement
           ? `Размещение: ${placement.label} · Q/E — поворот · Shift — серия · Esc — отмена`
           : tool === 'wall'
