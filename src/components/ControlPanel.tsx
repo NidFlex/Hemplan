@@ -10,6 +10,7 @@ import type { CatalogEntry } from '../domain/catalog';
 import { cabinetCatalogEntry, createCabinetModule, type CabinetModule } from '../domain/cabinet';
 import { resolveItemMove } from '../domain/placement';
 import CabinetConstructor from './CabinetConstructor';
+import FurnitureConstructor from './FurnitureConstructor';
 
 type Selection =
   | { kind: 'wall'; id: string }
@@ -71,6 +72,9 @@ export default function ControlPanel({
 }: Props) {
   const [cabinetOpen, setCabinetOpen] = useState(false);
   const [cabinetInitial, setCabinetInitial] = useState<CabinetModule | undefined>(undefined);
+  const [furnitureOpen, setFurnitureOpen] = useState(false);
+  const hasInspector = selected != null &&
+    ['item', 'node', 'water', 'vent', 'shaft', 'wall', 'opening', 'trunk'].includes(selected.kind);
 
   // ===== Чтение настроек физики =====
   const physics = {
@@ -978,6 +982,46 @@ export default function ControlPanel({
                 <option value="glass">Стекло</option>
               </select>
             </label>
+            {selectedOpening.type === 'door' && (
+              <>
+                <label>
+                  <span>Сторона открывания</span>
+                  <select
+                    value={selectedOpening.side ?? 1}
+                    onChange={event => {
+                      const side = Number(event.target.value);
+                      onChange(current => ({
+                        ...current,
+                        openings: current.openings.map(opening =>
+                          opening.id === selectedOpening.id ? { ...opening, side } : opening
+                        ),
+                      }));
+                    }}
+                  >
+                    <option value={1}>По нормали стены</option>
+                    <option value={-1}>Против нормали</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Петли</span>
+                  <select
+                    value={selectedOpening.hinge ?? 'b'}
+                    onChange={event => {
+                      const hinge = event.target.value as 'a' | 'b';
+                      onChange(current => ({
+                        ...current,
+                        openings: current.openings.map(opening =>
+                          opening.id === selectedOpening.id ? { ...opening, hinge } : opening
+                        ),
+                      }));
+                    }}
+                  >
+                    <option value="a">У начала стены</option>
+                    <option value="b">У конца стены</option>
+                  </select>
+                </label>
+              </>
+            )}
             <label>
               <span>Ширина (м)</span>
               <input
@@ -1099,7 +1143,7 @@ export default function ControlPanel({
             </label>
           </div>
         )}
-        {!selected && <p className="inspector-empty">Выберите объект на плане для редактирования</p>}
+        {!hasInspector && <p className="inspector-empty">Выберите объект на плане для редактирования</p>}
       </div>
 
       {/* ===== ИНЖЕНЕРНЫЕ ОПЕРАЦИИ ===== */}
@@ -1174,10 +1218,29 @@ export default function ControlPanel({
       {/* ===== КАСТОМ ===== */}
       <div className="control-section">
         <strong>КАСТОМ</strong>
-        <button type="button" onClick={() => { setCabinetInitial(createCabinetModule()); setCabinetOpen(true); }}>
-          ✚ Конструктор шкафа
-        </button>
+        <div className="control-buttons">
+          <button type="button" onClick={() => { setCabinetInitial(createCabinetModule()); setCabinetOpen(true); }}>
+            ✚ Конструктор шкафа
+          </button>
+          <button type="button" onClick={() => setFurnitureOpen(true)}>
+            ✚ Конструктор мебели
+          </button>
+        </div>
       </div>
+
+      {furnitureOpen && (
+        <div className="catalog-modal-backdrop" onClick={() => setFurnitureOpen(false)}>
+          <div className="catalog-modal" onClick={event => event.stopPropagation()}>
+            <FurnitureConstructor
+              onPlace={entry => {
+                onBeginPlacement(entry);
+                setFurnitureOpen(false);
+              }}
+              onClose={() => setFurnitureOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
       {cabinetOpen && (
         <div className="catalog-modal-backdrop" onClick={() => { setCabinetOpen(false); setCabinetInitial(undefined); }}>

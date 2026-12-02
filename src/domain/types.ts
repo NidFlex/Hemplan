@@ -44,6 +44,7 @@ export type Item = {
   locked?: boolean;
   module?: Record<string, unknown>;
   poly?: Pt[];
+  back?: number;
   extra?: Record<string, unknown>;
 };
 

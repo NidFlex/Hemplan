@@ -1,3 +1,4 @@
+:root { color-scheme: dark; }
 #root { min-height: 100vh; }
 .app-shell { min-height: 100vh; background: radial-gradient(ellipse at 75% 42%, #101b2c 0, #080d16 58%); }
 .topbar { height: 76px; padding: 0 5.4vw; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #ffffff0e; }

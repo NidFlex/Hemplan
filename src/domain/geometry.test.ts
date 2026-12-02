@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRooms, distToSegment, isConvexPolygon, itemPolygon, polygonTriangles, polygonsIntersect, rectPolygon, solidPolygonsIntersect, wallFrame } from './geometry';
+import { buildRooms, distToSegment, isConvexPolygon, itemPolygon, openingSwing, polygonTriangles, polygonsIntersect, rectPolygon, solidPolygonsIntersect, wallFrame } from './geometry';
 import type { Floor, Wall } from './types';
 
 const wall = (id: string, ax: number, ay: number, bx: number, by: number, thickness = 0.12): Wall => ({
@@ -37,6 +37,23 @@ describe('geometry primitives', () => {
     expect(polygon[2].y).toBeCloseTo(1.5);
     expect(itemPolygon({ ...item, poly: undefined })).toEqual(rectPolygon(item));
     expect(itemPolygon(item, { x: 0, y: 0 })[0].x).toBeCloseTo(1);
+  });
+
+  it('computes door hinge, leaf and swing arc from side and hinge settings', () => {
+    const wall = { id: 'w', a: { x: 0, y: 0 }, b: { x: 4, y: 0 }, thickness: 0.12, kind: 'int' as const, height: 2.7 };
+    const opening = { id: 'o', wallId: 'w', type: 'door' as const, offset: 2, width: 0.8, height: 2.05, sill: 0 };
+
+    const hingeB = openingSwing(wall, { ...opening, side: 1, hinge: 'b' });
+    expect(hingeB.hinge).toEqual({ x: 2.4, y: 0 });
+    expect(hingeB.leaf).toEqual({ x: 2.4, y: 0.8 });
+    expect(hingeB.sweep).toBe(0);
+
+    const hingeA = openingSwing(wall, { ...opening, side: 1, hinge: 'a' });
+    expect(hingeA.hinge).toEqual({ x: 1.6, y: 0 });
+    expect(hingeA.sweep).toBe(1);
+
+    const otherSide = openingSwing(wall, { ...opening, side: -1, hinge: 'b' });
+    expect(otherSide.leaf).toEqual({ x: 2.4, y: -0.8 });
   });
 
   it('triangulates concave contours and detects their real overlaps', () => {

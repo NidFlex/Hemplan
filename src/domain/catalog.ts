@@ -17,6 +17,7 @@ type CatalogItem = {
   color?: string;
   module?: Record<string, unknown>;
   poly?: Pt[];
+  back?: number;
   libraryId?: string;
 };
 
@@ -190,6 +191,7 @@ export function placeCatalogEntry(
       color: entry.color,
       module: entry.module,
       poly: entry.poly,
+      back: entry.back,
     };
     const placement = resolveItemMove(floor, candidate, { x: candidate.x, y: candidate.y }, options);
     if (!placement.ok) return { floor, selection: null, error: 'Здесь объект пересекается со стеной или другим предметом' };

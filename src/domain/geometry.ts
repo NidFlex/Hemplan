@@ -50,6 +50,23 @@ export function rectPolygon(item: Pick<Floor['items'][number], 'x' | 'y' | 'w' |
   });
 }
 
+export function openingSwing(wall: Wall, opening: Opening) {
+  const frame = wallFrame(wall);
+  const center = { x: wall.a.x + frame.ux * opening.offset, y: wall.a.y + frame.uy * opening.offset };
+  const halfWidth = opening.width / 2;
+  const side = opening.side == null ? 1 : opening.side;
+  const hingeSign = opening.hinge === 'a' ? -1 : 1;
+  const hinge = { x: center.x + frame.ux * halfWidth * hingeSign, y: center.y + frame.uy * halfWidth * hingeSign };
+  const jamb = { x: center.x - frame.ux * halfWidth * hingeSign, y: center.y - frame.uy * halfWidth * hingeSign };
+  const leaf = { x: hinge.x + frame.nx * side * opening.width, y: hinge.y + frame.ny * side * opening.width };
+  const a0 = Math.atan2(jamb.y - hinge.y, jamb.x - hinge.x);
+  const a1 = Math.atan2(leaf.y - hinge.y, leaf.x - hinge.x);
+  let delta = a1 - a0;
+  while (delta > Math.PI) delta -= 2 * Math.PI;
+  while (delta < -Math.PI) delta += 2 * Math.PI;
+  return { center, hinge, jamb, leaf, side, sweep: delta > 0 ? 1 : 0 };
+}
+
 export function itemPolygon(
   item: Pick<Floor['items'][number], 'x' | 'y' | 'w' | 'h' | 'rot' | 'poly'>,
   position?: Pt,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
-import { buildRooms, openingCenter, polyBounds, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
+import { buildRooms, openingCenter, openingSwing, polyBounds, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
 import { shade } from '../domain/color';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { findClashes, resolveItemMove, type PlacementOptions } from '../domain/placement';
@@ -43,7 +43,7 @@ type Gesture =
   | { kind: 'move-shaft'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-route-vertex'; route: RoutePath; index: number; points: RoutePoint[] }
   | { kind: 'move-route-segment'; route: RoutePath; index: number; horizontal: boolean; startAxis: number; points: RoutePoint[] }
-  | { kind: 'draw-wall'; start: Pt; end: Pt }
+  | { kind: 'draw-wall'; start: Pt; end: Pt; free: boolean }
   | { kind: 'draw-room'; points: Pt[] }
   | { kind: 'draw-contour'; points: Pt[] }
   | { kind: 'measure'; start: Pt; end: Pt };
@@ -243,6 +243,131 @@ function waterSymbol(node: WaterNode) {
       {node.hot && <path d={`M ${x} ${y - 0.04} a 0.05 0.05 0 0 1 0.05 0.05`} fill="none" stroke="#e18a64" strokeWidth="0.022" />}
     </>
   );
+}
+
+function itemSymbol(item: Item, fill: string, stroke: string) {
+  const { w, h } = item;
+  const kind = item.kind;
+  const base = <rect width={w} height={h} rx="0.03" fill={fill} fillOpacity=".94" stroke={stroke} strokeWidth="0.02" />;
+  switch (kind) {
+    case 'bed':
+    case 'mattress':
+      return (<>{base}<rect x="0.06" y={h - 0.48} width={Math.max(0.05, w - 0.12)} height="0.42" rx="0.08" fill="#d8cdb6" stroke={stroke} strokeWidth="0.014" /></>);
+    case 'wc': {
+      const tank = Math.max(0.12, h * 0.28);
+      return (
+        <>
+          <rect width={w} height={tank} rx="0.03" fill={fill} stroke={stroke} strokeWidth="0.02" />
+          <ellipse cx={w / 2} cy={tank + (h - tank) * 0.55} rx={w * 0.38} ry={(h - tank) * 0.42} fill={colors.room} stroke={stroke} strokeWidth="0.02" />
+        </>
+      );
+    }
+    case 'basin':
+    case 'bidet':
+      return (<>{base}<ellipse cx={w / 2} cy={h * 0.55} rx={w * 0.4} ry={h * 0.36} fill={colors.room} stroke={colors.water} strokeWidth="0.02" /></>);
+    case 'sink':
+      return (<>{base}<rect x={w * 0.08} y={h * 0.15} width={w * 0.84} height={h * 0.72} rx="0.05" fill={colors.room} stroke={colors.water} strokeWidth="0.02" /></>);
+    case 'tub':
+      return (
+        <>
+          <rect width={w} height={h} rx={Math.min(w, h) * 0.15} fill="#dde3ec" stroke={stroke} strokeWidth="0.022" />
+          <rect x={w * 0.08} y={h * 0.1} width={w * 0.84} height={h * 0.8} rx={Math.min(w, h) * 0.12} fill={colors.glass} fillOpacity=".3" stroke={colors.water} strokeWidth="0.014" />
+        </>
+      );
+    case 'shower':
+      return (
+        <>
+          <rect width={w} height={h} rx="0.04" fill={colors.glass} fillOpacity=".25" stroke={colors.water} strokeWidth="0.022" />
+          <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.25} fill={colors.room} fillOpacity=".6" stroke={colors.water} strokeWidth="0.014" />
+        </>
+      );
+    case 'washer':
+    case 'dryer':
+      return (
+        <>
+          {base}
+          <circle cx={w / 2} cy={h * 0.58} r={Math.min(w, h) * 0.3} fill={colors.room} stroke={stroke} strokeWidth="0.02" />
+          <circle cx={w * 0.15} cy={h * 0.11} r={Math.min(w, h) * 0.045} fill={colors.vent} />
+        </>
+      );
+    case 'dw':
+      return (<>{base}<line x1={w * 0.1} y1={h * 0.15} x2={w * 0.9} y2={h * 0.15} stroke={stroke} strokeWidth="0.03" /></>);
+    case 'cooktop':
+      return (
+        <>
+          {base}
+          {[[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]].map(([cx, cy], index) => (
+            <circle key={index} cx={w * cx} cy={h * cy} r={Math.min(w, h) * 0.15} fill="none" stroke={colors.route} strokeWidth="0.02" />
+          ))}
+        </>
+      );
+    case 'oven':
+    case 'mw':
+      return (<>{base}<rect x={w * 0.12} y={h * 0.28} width={w * 0.76} height={h * 0.58} fill="#101825" fillOpacity=".55" stroke={stroke} strokeWidth="0.014" /></>);
+    case 'hood':
+      return (<>{base}{[0, 1, 2].map(index => <line key={index} x1={w * 0.2} y1={h * (0.3 + index * 0.2)} x2={w * 0.8} y2={h * (0.3 + index * 0.2)} stroke={colors.vent} strokeWidth="0.016" />)}</>);
+    case 'fridge':
+      return (
+        <>
+          {base}
+          <line x1={w - 0.05} y1="0.08" x2={w - 0.05} y2={h - 0.08} stroke={stroke} strokeWidth="0.035" />
+          <line x1="0.06" y1={h * 0.35} x2={w - 0.06} y2={h * 0.35} stroke={stroke} strokeWidth="0.014" />
+        </>
+      );
+    case 'commode':
+      return (<>{base}{[0, 1, 2].map(index => <rect key={index} x={w * 0.06} y={h * (0.08 + index * 0.3)} width={w * 0.88} height={h * 0.24} rx="0.01" fill="none" stroke={stroke} strokeWidth="0.014" />)}</>);
+    case 'desk':
+      return (<>{base}{w >= h && <rect x={w / 2 - 0.42} y="0.08" width="0.56" height="0.06" fill="#8fa0bd" />}</>);
+    case 'sofa': {
+      const back = Math.min(item.back ?? 0.22, w * 0.45);
+      return (
+        <>
+          <rect width={w} height={h} rx="0.08" fill={fill} fillOpacity=".94" stroke={stroke} strokeWidth="0.02" />
+          <rect x="0.02" y="0.06" width={back} height={Math.max(0.05, h - 0.12)} rx="0.06" fill={fill} stroke={stroke} strokeWidth="0.02" />
+        </>
+      );
+    }
+    case 'wardrobe':
+    case 'cab':
+      return (<>{base}{w > h ? <line x1="0.1" y1={h / 2} x2={w - 0.1} y2={h / 2} stroke={stroke} strokeWidth="0.03" /> : <line x1={w / 2} y1="0.1" x2={w / 2} y2={h - 0.1} stroke={stroke} strokeWidth="0.03" />}</>);
+    case 'chair':
+    case 'stool':
+    case 'plant':
+    case 'robot':
+    case 'alice':
+    case 'lamp': {
+      const radius = Math.min(w, h) / 2;
+      return (
+        <>
+          <circle cx={w / 2} cy={h / 2} r={radius} fill={fill} fillOpacity=".85" stroke={stroke} strokeWidth="0.02" />
+          {(kind === 'robot' || kind === 'alice') && <circle cx={w / 2} cy={h / 2} r={radius * 0.3} fill={colors.water} />}
+        </>
+      );
+    }
+    case 'screen':
+    case 'tvset':
+      return <rect width={w} height={h} fill="#101825" fillOpacity=".9" stroke={colors.node} strokeWidth="0.03" />;
+    case 'rug':
+      return <rect width={w} height={h} rx="0.06" fill={fill} fillOpacity=".5" stroke={stroke} strokeWidth="0.016" strokeDasharray=".08 .06" />;
+    case 'ac':
+      return (
+        <>
+          <rect width={w} height={h} rx="0.05" fill="#dde3ec" fillOpacity=".96" stroke={stroke} strokeWidth="0.02" />
+          <line x1={w * 0.1} y1={h * 0.7} x2={w * 0.9} y2={h * 0.7} stroke={colors.water} strokeWidth="0.02" />
+        </>
+      );
+    case 'boiler':
+      return (
+        <>
+          <rect width={w} height={h} rx={Math.min(w, h) * 0.2} fill="#dde3ec" stroke={stroke} strokeWidth="0.022" />
+          <circle cx={w / 2} cy={h * 0.35} r={Math.min(w, h) * 0.15} fill="none" stroke="#e18a64" strokeWidth="0.015" />
+        </>
+      );
+    case 'towel':
+      return (<>{base}{[0, 1, 2, 3].map(index => <line key={index} x1={w * 0.1} y1={h * (0.2 + index * 0.2)} x2={w * 0.9} y2={h * (0.2 + index * 0.2)} stroke="#e18a64" strokeWidth="0.018" />)}</>);
+    default:
+      return base;
+  }
 }
 
 function ventSymbol(node: VentNode) {
@@ -644,7 +769,7 @@ export default function Plan2D({
 
     if (tool === 'wall') {
       const start = { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
-      gestureRef.current = { kind: 'draw-wall', start, end: start };
+      gestureRef.current = { kind: 'draw-wall', start, end: start, free: event.shiftKey };
       setDrawingPreview({ start, end: start });
       onSelect(null);
       return;
@@ -814,9 +939,11 @@ export default function Plan2D({
     if (gesture.kind === 'draw-wall') {
       const dx = point.x - gesture.start.x;
       const dy = point.y - gesture.start.y;
-      const end = Math.abs(dx) >= Math.abs(dy)
-        ? { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: gesture.start.y }
-        : { x: gesture.start.x, y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
+      const end = gesture.free
+        ? { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) }
+        : Math.abs(dx) >= Math.abs(dy)
+          ? { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: gesture.start.y }
+          : { x: gesture.start.x, y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
       gestureRef.current = { ...gesture, end };
       setDrawingPreview({ start: gesture.start, end });
       return;
@@ -1353,12 +1480,53 @@ export default function Plan2D({
           const start = { x: center.x - frame.ux * opening.width / 2, y: center.y - frame.uy * opening.width / 2 };
           const end = { x: center.x + frame.ux * opening.width / 2, y: center.y + frame.uy * opening.width / 2 };
           const isSelected = selected?.kind === 'opening' && selected.id === opening.id;
+          const swing = openingSwing(wall, opening);
           return (
             <g key={opening.id} data-kind="opening" data-id={opening.id}>
               <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors.opening} strokeWidth={wall.thickness + 0.035} />
-              {opening.type === 'window'
-                ? <line x1={start.x + frame.nx * 0.045} y1={start.y + frame.ny * 0.045} x2={end.x + frame.nx * 0.045} y2={end.y + frame.ny * 0.045} stroke={colors.glass} strokeWidth="0.035" />
-                : <path d={`M ${start.x} ${start.y} L ${start.x + frame.nx * opening.width} ${start.y + frame.ny * opening.width}`} fill="none" stroke={isSelected ? colors.itemSelected : '#a9b5c5'} strokeWidth="0.018" />}
+              {opening.type === 'window' && (
+                <>
+                  <line x1={start.x + frame.nx * 0.045} y1={start.y + frame.ny * 0.045} x2={end.x + frame.nx * 0.045} y2={end.y + frame.ny * 0.045} stroke={colors.glass} strokeWidth="0.022" />
+                  <line x1={start.x - frame.nx * 0.045} y1={start.y - frame.ny * 0.045} x2={end.x - frame.nx * 0.045} y2={end.y - frame.ny * 0.045} stroke={colors.glass} strokeWidth="0.022" />
+                </>
+              )}
+              {opening.type === 'glass' && (
+                <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors.glass} strokeWidth="0.05" strokeOpacity=".65" />
+              )}
+              {opening.type === 'slide' && (
+                <>
+                  <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="#b07c46" strokeWidth="0.06" />
+                  <line x1={center.x - frame.ux * opening.width * 0.25 + frame.nx * 0.07} y1={center.y - frame.uy * opening.width * 0.25 + frame.ny * 0.07} x2={center.x + frame.ux * opening.width * 0.25 + frame.nx * 0.07} y2={center.y + frame.uy * opening.width * 0.25 + frame.ny * 0.07} stroke="#b07c46" strokeWidth="0.03" />
+                </>
+              )}
+              {opening.type === 'proem' && (
+                <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors.vent} strokeWidth="0.03" strokeDasharray=".07 .05" />
+              )}
+              {opening.type === 'door' && (
+                <>
+                  <line x1={swing.hinge.x} y1={swing.hinge.y} x2={swing.leaf.x} y2={swing.leaf.y} stroke={isSelected ? colors.itemSelected : '#92a3c6'} strokeWidth="0.03" />
+                  <path
+                    d={`M ${swing.jamb.x} ${swing.jamb.y} A ${opening.width} ${opening.width} 0 0 ${swing.sweep} ${swing.leaf.x} ${swing.leaf.y}`}
+                    fill="none"
+                    stroke="#5e7096"
+                    strokeWidth="0.016"
+                    strokeDasharray=".05 .04"
+                  />
+                </>
+              )}
+              {isSelected && (
+                <polygon
+                  points={polygonPoints([
+                    { x: start.x + frame.nx * (wall.thickness / 2 + 0.012), y: start.y + frame.ny * (wall.thickness / 2 + 0.012) },
+                    { x: end.x + frame.nx * (wall.thickness / 2 + 0.012), y: end.y + frame.ny * (wall.thickness / 2 + 0.012) },
+                    { x: end.x - frame.nx * (wall.thickness / 2 + 0.012), y: end.y - frame.ny * (wall.thickness / 2 + 0.012) },
+                    { x: start.x - frame.nx * (wall.thickness / 2 + 0.012), y: start.y - frame.ny * (wall.thickness / 2 + 0.012) },
+                  ])}
+                  fill="none"
+                  stroke={colors.itemSelected}
+                  strokeWidth="0.035"
+                />
+              )}
               <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="transparent" strokeWidth="0.14" />
             </g>
           );
@@ -1492,7 +1660,7 @@ export default function Plan2D({
                   ? <polygon points={polygonPoints(solidPoly)} fill={fill} fillOpacity=".94" stroke={isSelected ? colors.itemSelected : shade(fill, 0.6)} strokeWidth={isSelected ? '0.035' : '0.02'} />
                   : cabinet && chamfer > 0
                     ? <polygon points={cabinetPoints} fill={fill} fillOpacity=".82" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />
-                    : <rect width={item.w} height={item.h} rx="0.035" fill={fill} fillOpacity=".72" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />}
+                    : itemSymbol(item, fill, isSelected ? colors.itemSelected : shade(fill, 0.62))}
                 {item.w > 0.7 && item.h > 0.35 && <text x={item.w / 2} y={item.h / 2} className="plan-item-label" textAnchor="middle" dominantBaseline="middle">{item.label}</text>}
                 {clashIds.has(item.id) && (
                   <rect x="-0.02" y="-0.02" width={item.w + 0.04} height={item.h + 0.04} fill="#ff3d8a" fillOpacity=".16" stroke="#ff3d8a" strokeWidth="0.03" pointerEvents="none" />
@@ -1692,7 +1860,7 @@ export default function Plan2D({
         <span>{tool === 'place' && placement
           ? `Размещение: ${placement.label} · Q/E — поворот · Shift — серия · Esc — отмена`
           : tool === 'wall'
-            ? 'Зажмите и протяните, чтобы начертить ортогональную стену'
+            ? 'Зажмите и протяните стену · Shift — произвольный угол'
             : tool === 'room'
               ? `Кликайте точки контура комнаты · Enter — завершить · Esc — отмена${roomPreview ? ` · ${roomPreview.length} точек` : ''}`
               : tool === 'contour'

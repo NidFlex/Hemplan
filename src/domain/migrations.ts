@@ -112,7 +112,8 @@ function mapItem(value: unknown, index: number): Item {
     locked: typeof source.locked === 'boolean' ? source.locked : undefined,
     module: Object.keys(object(source.m)).length ? object(source.m) : undefined,
     poly: mapPoly(source.poly),
-    extra: extras(source, ['id', 'kind', 'x', 'y', 'w', 'h', 'rot', 'z0', 'z1', 'ih', 'label', 'watt', 'color', 'col', 'hostId', 'host', 'insetId', 'inset', 'locked', 'm', 'poly', 'extra']),
+    back: Number.isFinite(source.back) ? Math.max(0, Number(source.back)) : undefined,
+    extra: extras(source, ['id', 'kind', 'x', 'y', 'w', 'h', 'rot', 'z0', 'z1', 'ih', 'label', 'watt', 'color', 'col', 'hostId', 'host', 'insetId', 'inset', 'locked', 'm', 'poly', 'back', 'extra']),
   };
 }
 

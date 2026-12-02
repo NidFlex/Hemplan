@@ -75,6 +75,20 @@ describe('v43 project migration', () => {
     expect(validateProject(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated);
   });
 
+  it('maps the custom backrest depth and drops invalid values', () => {
+    const migrated = migrateProject({
+      doc: {
+        walls: [],
+        items: [
+          { id: 'sofa', kind: 'sofa', x: 0, y: 0, w: 2, h: 0.9, back: 0.3 },
+          { id: 'bad', kind: 'sofa', x: 0, y: 0, w: 2, h: 0.9, back: 'x' },
+        ],
+      },
+    });
+    expect(migrated.floors[0].items[0].back).toBe(0.3);
+    expect(migrated.floors[0].items[1].back).toBeUndefined();
+  });
+
   it('keeps the legacy absolute item top elevation when migrating ih', () => {
     const migrated = migrateProject({
       doc: {
