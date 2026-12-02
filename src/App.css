@@ -688,11 +688,58 @@
   gap: 8px;
 }
 
-.control-section > strong {
+.control-section > strong,
+.control-section > summary > strong {
   color: #57e6bf;
   font: 10px 'DM Mono', monospace;
   letter-spacing: 0.08em;
 }
+
+.control-section > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  min-height: 24px;
+}
+.control-section > summary::-webkit-details-marker { display: none; }
+.control-section > summary::after { content: '▾'; color: #8290a5; font-size: 10px; }
+.control-section:not([open]) > summary::after { content: '▸'; }
+.control-section:not([open]) { gap: 0; }
+
+.object-popup { width: 240px; max-height: 320px; overflow-y: auto; }
+.object-popup-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.object-popup-fields label { display: grid; gap: 2px; font-size: 9px; color: #9aa8bb; }
+.object-popup-fields label.wide { grid-column: 1 / -1; }
+.object-popup-fields label.check { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.object-popup-fields input,
+.object-popup-fields select {
+  width: 100%;
+  padding: 3px 4px;
+  background: #101925;
+  border: 1px solid #293749;
+  border-radius: 4px;
+  color: #e9f0ff;
+  font-size: 10px;
+}
+.object-popup-fields input[type="color"] { padding: 1px; height: 22px; }
+.object-popup-fields input[type="checkbox"] { width: 13px; height: 13px; accent-color: #52d4b8; }
+.plan-context-buttons .wide { grid-column: 1 / -1; }
+
+.constructor-tabs { display: flex; gap: 6px; padding: 0 12px 8px; }
+.constructor-tabs button {
+  flex: 1;
+  padding: 6px 10px;
+  background: #111a27;
+  border: 1px solid #293749;
+  border-radius: 6px;
+  color: #b7c3d5;
+  font-size: 10px;
+  cursor: pointer;
+}
+.constructor-tabs button.active { border-color: #57e6bf; color: #57e6bf; background: #142823; }
+.constructor-preview { width: 100%; height: 170px; display: block; }
 
 .control-section label {
   display: grid;

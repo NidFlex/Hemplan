@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
 import { buildRooms, openingCenter, openingSwing, polyBounds, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
 import { shade } from '../domain/color';
+import { itemSymbol } from './ItemGlyph';
+import ObjectPopup from './ObjectPopup';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { findClashes, resolveItemMove, type PlacementOptions } from '../domain/placement';
 import { createOrthogonalRouter } from '../domain/routing';
@@ -63,6 +65,7 @@ type Props = {
   onChange: (update: (floor: Floor) => Floor, options?: { skipHistory?: boolean }) => void;
   onCancelPlacement: () => void;
   onSaveToLibrary: (item: Item) => void;
+  onEditObject: (item: Item) => void;
   showHeatmap?: boolean;
   flowEnabled?: boolean;
   flowSpeed?: number;
@@ -245,131 +248,6 @@ function waterSymbol(node: WaterNode) {
   );
 }
 
-function itemSymbol(item: Item, fill: string, stroke: string) {
-  const { w, h } = item;
-  const kind = item.kind;
-  const base = <rect width={w} height={h} rx="0.03" fill={fill} fillOpacity=".94" stroke={stroke} strokeWidth="0.02" />;
-  switch (kind) {
-    case 'bed':
-    case 'mattress':
-      return (<>{base}<rect x="0.06" y={h - 0.48} width={Math.max(0.05, w - 0.12)} height="0.42" rx="0.08" fill="#d8cdb6" stroke={stroke} strokeWidth="0.014" /></>);
-    case 'wc': {
-      const tank = Math.max(0.12, h * 0.28);
-      return (
-        <>
-          <rect width={w} height={tank} rx="0.03" fill={fill} stroke={stroke} strokeWidth="0.02" />
-          <ellipse cx={w / 2} cy={tank + (h - tank) * 0.55} rx={w * 0.38} ry={(h - tank) * 0.42} fill={colors.room} stroke={stroke} strokeWidth="0.02" />
-        </>
-      );
-    }
-    case 'basin':
-    case 'bidet':
-      return (<>{base}<ellipse cx={w / 2} cy={h * 0.55} rx={w * 0.4} ry={h * 0.36} fill={colors.room} stroke={colors.water} strokeWidth="0.02" /></>);
-    case 'sink':
-      return (<>{base}<rect x={w * 0.08} y={h * 0.15} width={w * 0.84} height={h * 0.72} rx="0.05" fill={colors.room} stroke={colors.water} strokeWidth="0.02" /></>);
-    case 'tub':
-      return (
-        <>
-          <rect width={w} height={h} rx={Math.min(w, h) * 0.15} fill="#dde3ec" stroke={stroke} strokeWidth="0.022" />
-          <rect x={w * 0.08} y={h * 0.1} width={w * 0.84} height={h * 0.8} rx={Math.min(w, h) * 0.12} fill={colors.glass} fillOpacity=".3" stroke={colors.water} strokeWidth="0.014" />
-        </>
-      );
-    case 'shower':
-      return (
-        <>
-          <rect width={w} height={h} rx="0.04" fill={colors.glass} fillOpacity=".25" stroke={colors.water} strokeWidth="0.022" />
-          <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.25} fill={colors.room} fillOpacity=".6" stroke={colors.water} strokeWidth="0.014" />
-        </>
-      );
-    case 'washer':
-    case 'dryer':
-      return (
-        <>
-          {base}
-          <circle cx={w / 2} cy={h * 0.58} r={Math.min(w, h) * 0.3} fill={colors.room} stroke={stroke} strokeWidth="0.02" />
-          <circle cx={w * 0.15} cy={h * 0.11} r={Math.min(w, h) * 0.045} fill={colors.vent} />
-        </>
-      );
-    case 'dw':
-      return (<>{base}<line x1={w * 0.1} y1={h * 0.15} x2={w * 0.9} y2={h * 0.15} stroke={stroke} strokeWidth="0.03" /></>);
-    case 'cooktop':
-      return (
-        <>
-          {base}
-          {[[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]].map(([cx, cy], index) => (
-            <circle key={index} cx={w * cx} cy={h * cy} r={Math.min(w, h) * 0.15} fill="none" stroke={colors.route} strokeWidth="0.02" />
-          ))}
-        </>
-      );
-    case 'oven':
-    case 'mw':
-      return (<>{base}<rect x={w * 0.12} y={h * 0.28} width={w * 0.76} height={h * 0.58} fill="#101825" fillOpacity=".55" stroke={stroke} strokeWidth="0.014" /></>);
-    case 'hood':
-      return (<>{base}{[0, 1, 2].map(index => <line key={index} x1={w * 0.2} y1={h * (0.3 + index * 0.2)} x2={w * 0.8} y2={h * (0.3 + index * 0.2)} stroke={colors.vent} strokeWidth="0.016" />)}</>);
-    case 'fridge':
-      return (
-        <>
-          {base}
-          <line x1={w - 0.05} y1="0.08" x2={w - 0.05} y2={h - 0.08} stroke={stroke} strokeWidth="0.035" />
-          <line x1="0.06" y1={h * 0.35} x2={w - 0.06} y2={h * 0.35} stroke={stroke} strokeWidth="0.014" />
-        </>
-      );
-    case 'commode':
-      return (<>{base}{[0, 1, 2].map(index => <rect key={index} x={w * 0.06} y={h * (0.08 + index * 0.3)} width={w * 0.88} height={h * 0.24} rx="0.01" fill="none" stroke={stroke} strokeWidth="0.014" />)}</>);
-    case 'desk':
-      return (<>{base}{w >= h && <rect x={w / 2 - 0.42} y="0.08" width="0.56" height="0.06" fill="#8fa0bd" />}</>);
-    case 'sofa': {
-      const back = Math.min(item.back ?? 0.22, w * 0.45);
-      return (
-        <>
-          <rect width={w} height={h} rx="0.08" fill={fill} fillOpacity=".94" stroke={stroke} strokeWidth="0.02" />
-          <rect x="0.02" y="0.06" width={back} height={Math.max(0.05, h - 0.12)} rx="0.06" fill={fill} stroke={stroke} strokeWidth="0.02" />
-        </>
-      );
-    }
-    case 'wardrobe':
-    case 'cab':
-      return (<>{base}{w > h ? <line x1="0.1" y1={h / 2} x2={w - 0.1} y2={h / 2} stroke={stroke} strokeWidth="0.03" /> : <line x1={w / 2} y1="0.1" x2={w / 2} y2={h - 0.1} stroke={stroke} strokeWidth="0.03" />}</>);
-    case 'chair':
-    case 'stool':
-    case 'plant':
-    case 'robot':
-    case 'alice':
-    case 'lamp': {
-      const radius = Math.min(w, h) / 2;
-      return (
-        <>
-          <circle cx={w / 2} cy={h / 2} r={radius} fill={fill} fillOpacity=".85" stroke={stroke} strokeWidth="0.02" />
-          {(kind === 'robot' || kind === 'alice') && <circle cx={w / 2} cy={h / 2} r={radius * 0.3} fill={colors.water} />}
-        </>
-      );
-    }
-    case 'screen':
-    case 'tvset':
-      return <rect width={w} height={h} fill="#101825" fillOpacity=".9" stroke={colors.node} strokeWidth="0.03" />;
-    case 'rug':
-      return <rect width={w} height={h} rx="0.06" fill={fill} fillOpacity=".5" stroke={stroke} strokeWidth="0.016" strokeDasharray=".08 .06" />;
-    case 'ac':
-      return (
-        <>
-          <rect width={w} height={h} rx="0.05" fill="#dde3ec" fillOpacity=".96" stroke={stroke} strokeWidth="0.02" />
-          <line x1={w * 0.1} y1={h * 0.7} x2={w * 0.9} y2={h * 0.7} stroke={colors.water} strokeWidth="0.02" />
-        </>
-      );
-    case 'boiler':
-      return (
-        <>
-          <rect width={w} height={h} rx={Math.min(w, h) * 0.2} fill="#dde3ec" stroke={stroke} strokeWidth="0.022" />
-          <circle cx={w / 2} cy={h * 0.35} r={Math.min(w, h) * 0.15} fill="none" stroke="#e18a64" strokeWidth="0.015" />
-        </>
-      );
-    case 'towel':
-      return (<>{base}{[0, 1, 2, 3].map(index => <line key={index} x1={w * 0.1} y1={h * (0.2 + index * 0.2)} x2={w * 0.9} y2={h * (0.2 + index * 0.2)} stroke="#e18a64" strokeWidth="0.018" />)}</>);
-    default:
-      return base;
-  }
-}
-
 function ventSymbol(node: VentNode) {
   const { x, y } = node;
   const color = colors.vent;
@@ -404,7 +282,7 @@ function ventSymbol(node: VentNode) {
 
 export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet, gridStep,
-  onSelect, onChange, onCancelPlacement, onSaveToLibrary, onPrintSheet,
+  onSelect, onChange, onCancelPlacement, onSaveToLibrary, onEditObject, onPrintSheet,
   showHeatmap = false,
   flowEnabled = true,
   flowSpeed = 1,
@@ -1305,15 +1183,6 @@ export default function Plan2D({
     onSelect({ kind: 'item', id: copy.id });
   }
 
-  function updateItemSize(key: 'w' | 'h', value: number) {
-    if (!selectedItem) return;
-    const size = Math.max(0.1, value);
-    onChange(current => ({
-      ...current,
-      items: current.items.map(item => item.id === selectedItem.id ? { ...item, [key]: size } : item),
-    }));
-  }
-
   let menuCenter: { x: number; y: number; title: string } | null = null;
   if (selected && tool === 'select' && !interacting) {
     if (selectedItem) menuCenter = { x: selectedItem.x + selectedItem.w / 2, y: selectedItem.y + selectedItem.h / 2, title: selectedItem.label };
@@ -1328,8 +1197,8 @@ export default function Plan2D({
   }
   const svgRect = svgRef.current?.getBoundingClientRect();
   const menuPosition = menuCenter && svgRect ? {
-    left: Math.max(8, Math.min(((menuCenter.x - view.x) / view.w) * svgRect.width + 16, svgRect.width - 200)),
-    top: Math.max(8, Math.min(((menuCenter.y - view.y) / view.h) * svgRect.height - 10, svgRect.height - 200)),
+    left: Math.max(8, Math.min(((menuCenter.x - view.x) / view.w) * svgRect.width + 16, svgRect.width - 250)),
+    top: Math.max(8, Math.min(((menuCenter.y - view.y) / view.h) * svgRect.height - 10, svgRect.height - 330)),
   } : null;
 
   return (
@@ -1652,7 +1521,7 @@ export default function Plan2D({
           const cabinetPoints = chamfer > 0
             ? `0,0 ${item.w},0 ${item.w},${item.h * (1 - chamfer)} ${item.w * (1 - chamfer)},${item.h} 0,${item.h}`
             : '';
-          const solidPoly = item.kind === 'solid' && item.poly && item.poly.length >= 3 ? item.poly : null;
+          const solidPoly = item.poly && item.poly.length >= 3 ? item.poly : null;
           return (
             <g key={item.id} transform={`translate(${item.x} ${item.y})`} data-kind="item" data-id={item.id}>
               <g transform={`rotate(${item.rot} ${item.w / 2} ${item.h / 2})`}>
@@ -1830,29 +1699,19 @@ export default function Plan2D({
           </g>
         )}
       </svg>
-        {menuPosition && menuCenter && (
-          <div className="plan-context-menu" style={menuPosition}>
-            <strong>{menuCenter.title}</strong>
-            {selectedItem && (
-              <>
-                <div className="plan-context-sizes">
-                  <label>Ш, м
-                    <input type="number" step="0.05" min="0.1" value={Number(selectedItem.w.toFixed(2))} onChange={event => updateItemSize('w', Number(event.target.value) || 0.1)} />
-                  </label>
-                  <label>Г, м
-                    <input type="number" step="0.05" min="0.1" value={Number(selectedItem.h.toFixed(2))} onChange={event => updateItemSize('h', Number(event.target.value) || 0.1)} />
-                  </label>
-                </div>
-                <div className="plan-context-buttons">
-                  <button type="button" onClick={duplicateSelectedItem}>Дублировать</button>
-                  <button type="button" onClick={() => rotateSelectedItem(15)}>⟳ 15°</button>
-                  <button type="button" onClick={() => rotateSelectedItem(-15)}>⟲ 15°</button>
-                  <button type="button" onClick={() => onSaveToLibrary(selectedItem)}>В библиотеку</button>
-                </div>
-              </>
-            )}
-            <button type="button" className="plan-context-delete" onClick={deleteSelected}>Удалить</button>
-          </div>
+        {menuPosition && selected && (
+          <ObjectPopup
+            floor={floor}
+            circuits={circuits}
+            selected={selected}
+            style={menuPosition}
+            onChange={onChange}
+            onDelete={deleteSelected}
+            onDuplicate={duplicateSelectedItem}
+            onRotate={rotateSelectedItem}
+            onSaveLibrary={onSaveToLibrary}
+            onEditObject={onEditObject}
+          />
         )}
       </div>
 

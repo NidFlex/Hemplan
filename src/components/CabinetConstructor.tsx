@@ -16,12 +16,13 @@ import CabinetPreview3D from './CabinetPreview3D';
 
 type Props = {
   initialModule?: CabinetModule;
+  embedded?: boolean;
   onSave: (module: CabinetModule) => void;
   onPlace: (module: CabinetModule) => void;
   onClose: () => void;
 };
 
-export default function CabinetConstructor({ initialModule, onSave, onPlace, onClose }: Props) {
+export default function CabinetConstructor({ initialModule, embedded = false, onSave, onPlace, onClose }: Props) {
   const [module, setModule] = useState(() => initialModule ? cloneCabinetModule(initialModule) : createCabinetModule());
   const [saved, setSaved] = useState(false);
 
@@ -40,10 +41,12 @@ export default function CabinetConstructor({ initialModule, onSave, onPlace, onC
 
   return (
     <section className="cabinet-constructor" aria-label="Конструктор шкафного модуля">
-      <header className="cabinet-header">
-        <div><strong>КОНСТРУКТОР ШКАФНОГО МОДУЛЯ</strong><small>Параметры и секции по модели v43</small></div>
-        <button type="button" aria-label="Закрыть конструктор" onClick={onClose}>×</button>
-      </header>
+      {!embedded && (
+        <header className="cabinet-header">
+          <div><strong>КОНСТРУКТОР ШКАФНОГО МОДУЛЯ</strong><small>Параметры и секции по модели v43</small></div>
+          <button type="button" aria-label="Закрыть конструктор" onClick={onClose}>×</button>
+        </header>
+      )}
       <div className="cabinet-preview-wrap">
         <CabinetPreview3D module={module} />
         <div className="cabinet-dimensions">{Math.round(module.W * 100)} × {Math.round(module.D * 100)} × {Math.round(cabinetTotalHeight(module) * 100)} см · {module.s.length} секц.</div>

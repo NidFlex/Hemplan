@@ -1,81 +1,31 @@
-import { useState } from 'react';
-import type {
-  Circuit,
-  Floor,
-  Opening,
-  Trunk,
-  Wall,
-} from '../domain/types';
-import type { CatalogEntry } from '../domain/catalog';
-import { cabinetCatalogEntry, createCabinetModule, type CabinetModule } from '../domain/cabinet';
+import type { Floor, Trunk } from '../domain/types';
 import { resolveItemMove } from '../domain/placement';
-import CabinetConstructor from './CabinetConstructor';
-import FurnitureConstructor from './FurnitureConstructor';
-
-type Selection =
-  | { kind: 'wall'; id: string }
-  | { kind: 'opening'; id: string }
-  | { kind: 'item'; id: string }
-  | { kind: 'node'; id: string }
-  | { kind: 'water'; id: string }
-  | { kind: 'vent'; id: string }
-  | { kind: 'shaft'; id: string }
-  | { kind: 'trunk'; id: string }
-  | { kind: 'room'; id: string }
-  | null;
-
-type Tool = 'select' | 'wall' | 'room' | 'contour' | 'poly' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 
 type Props = {
   floor: Floor;
-  circuits: Circuit[];
   settings: Record<string, unknown>;
-  selected: Selection;
-  tool: Tool;
-  placement: CatalogEntry | null;
-  routeHeight: number;
-  routeFillet: number;
   showHeatmap: boolean;
   planView: '2d' | '3d';
-  onSelect: (selection: Selection) => void;
   onChange: (update: (floor: Floor) => Floor) => void;
   onUpdateSetting: (key: string, value: string | number | boolean) => void;
-  onSetTool: (tool: Tool) => void;
-  onBeginPlacement: (entry: CatalogEntry) => void;
-  onCancelPlacement: () => void;
   onToggleHeatmap: () => void;
-  onSaveCabinet: (module: CabinetModule) => void;
+  onOpenConstructor: () => void;
   onAutoLink: () => void;
-  onAutoWater: () => void;
-  onAutoVent: () => void;
   onBuildTrunks: () => void;
-  onClearRoutes: () => void;
 };
 
 export default function ControlPanel({
   floor,
-  circuits,
   settings,
-  selected,
   showHeatmap,
   planView,
   onChange,
   onUpdateSetting,
   onToggleHeatmap,
-  onSaveCabinet,
-  onBeginPlacement,
+  onOpenConstructor,
   onAutoLink,
-  onAutoWater,
-  onAutoVent,
   onBuildTrunks,
-  onClearRoutes,
 }: Props) {
-  const [cabinetOpen, setCabinetOpen] = useState(false);
-  const [cabinetInitial, setCabinetInitial] = useState<CabinetModule | undefined>(undefined);
-  const [furnitureOpen, setFurnitureOpen] = useState(false);
-  const hasInspector = selected != null &&
-    ['item', 'node', 'water', 'vent', 'shaft', 'wall', 'opening', 'trunk'].includes(selected.kind);
-
   // ===== Чтение настроек физики =====
   const physics = {
     wallsSolid: Boolean(settings['physics.wallsSolid'] ?? true),
@@ -114,28 +64,8 @@ export default function ControlPanel({
     dimensions: Boolean(settings['scene3d.dimensions'] ?? true),
   };
 
-  const selectedItem = selected?.kind === 'item' ? floor.items.find(i => i.id === selected.id) : null;
-  const selectedNode = selected?.kind === 'node' ? floor.nodes.find(n => n.id === selected.id) : null;
-  const selectedWaterNode = selected?.kind === 'water' ? floor.waterNodes.find(n => n.id === selected.id) : null;
-  const selectedVentNode = selected?.kind === 'vent' ? floor.ventNodes.find(n => n.id === selected.id) : null;
-  const selectedShaft = selected?.kind === 'shaft' ? floor.shafts.find(s => s.id === selected.id) : null;
-  const selectedWall = selected?.kind === 'wall' ? floor.walls.find(w => w.id === selected.id) : null;
-  const selectedOpening = selected?.kind === 'opening' ? floor.openings.find(o => o.id === selected.id) : null;
-  const selectedTrunk = selected?.kind === 'trunk' ? floor.trunks.find(t => t.id === selected.id) : null;
-
   const globalWallHeight = typeof settings.wallHeight === 'number' ? settings.wallHeight : 2.7;
   const filletRadius = typeof settings.filletRadius === 'number' ? settings.filletRadius : 0.12;
-
-  function handleSaveCabinet(module: CabinetModule) {
-    onSaveCabinet(module);
-  }
-
-  function handlePlaceCabinet(module: CabinetModule) {
-    const entry = cabinetCatalogEntry(module);
-    onBeginPlacement(entry);
-    setCabinetOpen(false);
-    setCabinetInitial(undefined);
-  }
 
   // ===== Массовые операции физики =====
   function clampAllItems() {
@@ -270,8 +200,8 @@ export default function ControlPanel({
   return (
     <section className="control-panel">
       {/* ===== ФИЗИКА РАССТАНОВКИ ===== */}
-      <div className="control-section">
-        <strong>ФИЗИКА РАССТАНОВКИ</strong>
+      <details className="control-section" open>
+        <summary><strong>ФИЗИКА РАССТАНОВКИ</strong></summary>
         <label className="control-toggle">
           <input
             type="checkbox"
@@ -332,11 +262,11 @@ export default function ControlPanel({
           <button type="button" onClick={clampAllItems}>Прижать всё</button>
           <button type="button" onClick={spreadItems}>Разнести</button>
         </div>
-      </div>
+      </details>
 
       {/* ===== ВЫСОТА КВАРТИРЫ ===== */}
-      <div className="control-section">
-        <strong>ВЫСОТА КВАРТИРЫ</strong>
+      <details className="control-section">
+        <summary><strong>ВЫСОТА КВАРТИРЫ</strong></summary>
         <label>
           <span>Плита перекрытия (см)</span>
           <input
@@ -389,12 +319,12 @@ export default function ControlPanel({
           <button type="button" onClick={pullTrunksInward}>Втянуть внутрь</button>
           <button type="button" onClick={setAllTrunksToCeiling}>Под потолок</button>
         </div>
-      </div>
+      </details>
 
       {/* ===== НАСТРОЙКИ 3D-СЦЕНЫ ===== */}
       {planView === '3d' && (
-        <div className="control-section">
-          <strong>НАСТРОЙКИ 3D-СЦЕНЫ</strong>
+        <details className="control-section">
+          <summary><strong>НАСТРОЙКИ 3D-СЦЕНЫ</strong></summary>
           <label>
             <span>Масштаб (%)</span>
             <input
@@ -546,621 +476,12 @@ export default function ControlPanel({
             <button type="button" onClick={resetScene3D}>Сброс</button>
             <button type="button" onClick={exportFrame}>Кадр (PNG)</button>
           </div>
-        </div>
+        </details>
       )}
 
-      {/* ===== ИНСПЕКТОР ОБЪЕКТА ===== */}
-      <div className="control-section">
-        <strong>ИНСПЕКТОР ОБЪЕКТА</strong>
-        {selectedItem && (
-          <div className="inspector-item">
-            <label>
-              <span>Название</span>
-              <input
-                type="text"
-                value={selectedItem.label}
-                onChange={event => {
-                  onChange(current => ({
-                    ...current,
-                    items: current.items.map(item =>
-                      item.id === selectedItem.id ? { ...item, label: event.target.value } : item
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Мощность (Вт)</span>
-              <input
-                type="number"
-                min="0"
-                value={selectedItem.watt}
-                onChange={event => {
-                  const watt = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    items: current.items.map(item =>
-                      item.id === selectedItem.id ? { ...item, watt } : item
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Ширина (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.1"
-                value={selectedItem.w}
-                onChange={event => {
-                  const w = Math.max(0.1, Number(event.target.value) || 0.1);
-                  onChange(current => ({
-                    ...current,
-                    items: current.items.map(item =>
-                      item.id === selectedItem.id ? { ...item, w } : item
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Глубина (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.1"
-                value={selectedItem.h}
-                onChange={event => {
-                  const h = Math.max(0.1, Number(event.target.value) || 0.1);
-                  onChange(current => ({
-                    ...current,
-                    items: current.items.map(item =>
-                      item.id === selectedItem.id ? { ...item, h } : item
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Высота низа z0 (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={selectedItem.z0}
-                onChange={event => {
-                  const z0 = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    items: current.items.map(item =>
-                      item.id === selectedItem.id ? { ...item, z0 } : item
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Высота верха z1 (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={selectedItem.z1}
-                onChange={event => {
-                  const z1 = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    items: current.items.map(item =>
-                      item.id === selectedItem.id ? { ...item, z1 } : item
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Поворот (°)</span>
-              <input
-                type="number"
-                step="1"
-                min="-360"
-                max="360"
-                value={selectedItem.rot}
-                onChange={event => {
-                  const rot = Number(event.target.value) || 0;
-                  onChange(current => ({
-                    ...current,
-                    items: current.items.map(item =>
-                      item.id === selectedItem.id ? { ...item, rot } : item
-                    ),
-                  }));
-                }}
-              />
-            </label>
-          </div>
-        )}
-        {selectedNode && (
-          <div className="inspector-node">
-            <label>
-              <span>Название</span>
-              <input
-                type="text"
-                value={selectedNode.label}
-                onChange={event => {
-                  onChange(current => ({
-                    ...current,
-                    nodes: current.nodes.map(node =>
-                      node.id === selectedNode.id ? { ...node, label: event.target.value } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Высота (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={selectedNode.h}
-                onChange={event => {
-                  const h = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    nodes: current.nodes.map(node =>
-                      node.id === selectedNode.id ? { ...node, h } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Количество</span>
-              <input
-                type="number"
-                min="1"
-                value={selectedNode.count}
-                onChange={event => {
-                  const count = Math.max(1, Number(event.target.value) || 1);
-                  onChange(current => ({
-                    ...current,
-                    nodes: current.nodes.map(node =>
-                      node.id === selectedNode.id ? { ...node, count } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Группа питания</span>
-              <select
-                value={selectedNode.circuitId ?? ''}
-                onChange={event => {
-                  const circuitId = event.target.value || null;
-                  onChange(current => ({
-                    ...current,
-                    nodes: current.nodes.map(node =>
-                      node.id === selectedNode.id ? { ...node, circuitId } : node
-                    ),
-                  }));
-                }}
-              >
-                <option value="">Без группы</option>
-                {circuits.map(circuit => (
-                  <option key={circuit.id} value={circuit.id}>
-                    {circuit.tag} · {circuit.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-        {selectedWaterNode && (
-          <div className="inspector-water">
-            <label>
-              <span>Примечание</span>
-              <input
-                type="text"
-                value={selectedWaterNode.note ?? ''}
-                onChange={event => {
-                  onChange(current => ({
-                    ...current,
-                    waterNodes: current.waterNodes.map(node =>
-                      node.id === selectedWaterNode.id ? { ...node, note: event.target.value } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Высота (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={selectedWaterNode.h}
-                onChange={event => {
-                  const h = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    waterNodes: current.waterNodes.map(node =>
-                      node.id === selectedWaterNode.id ? { ...node, h } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Диаметр слива (мм)</span>
-              <input
-                type="number"
-                min="0"
-                value={selectedWaterNode.drainDia}
-                onChange={event => {
-                  const drainDia = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    waterNodes: current.waterNodes.map(node =>
-                      node.id === selectedWaterNode.id ? { ...node, drainDia } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-          </div>
-        )}
-        {selectedVentNode && (
-          <div className="inspector-vent">
-            <label>
-              <span>Примечание</span>
-              <input
-                type="text"
-                value={selectedVentNode.note ?? ''}
-                onChange={event => {
-                  onChange(current => ({
-                    ...current,
-                    ventNodes: current.ventNodes.map(node =>
-                      node.id === selectedVentNode.id ? { ...node, note: event.target.value } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Высота (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={selectedVentNode.h}
-                onChange={event => {
-                  const h = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    ventNodes: current.ventNodes.map(node =>
-                      node.id === selectedVentNode.id ? { ...node, h } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Расход (м³/ч)</span>
-              <input
-                type="number"
-                min="0"
-                value={selectedVentNode.flow}
-                onChange={event => {
-                  const flow = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    ventNodes: current.ventNodes.map(node =>
-                      node.id === selectedVentNode.id ? { ...node, flow } : node
-                    ),
-                  }));
-                }}
-              />
-            </label>
-          </div>
-        )}
-        {selectedShaft && (
-          <div className="inspector-shaft">
-            <label>
-              <span>Название</span>
-              <input
-                type="text"
-                value={selectedShaft.label}
-                onChange={event => {
-                  onChange(current => ({
-                    ...current,
-                    shafts: current.shafts.map(shaft =>
-                      shaft.id === selectedShaft.id ? { ...shaft, label: event.target.value } : shaft
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Площадь (м²)</span>
-              <input
-                type="number"
-                step="0.001"
-                min="0"
-                value={selectedShaft.area}
-                onChange={event => {
-                  const area = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    shafts: current.shafts.map(shaft =>
-                      shaft.id === selectedShaft.id ? { ...shaft, area } : shaft
-                    ),
-                  }));
-                }}
-              />
-            </label>
-          </div>
-        )}
-        {selectedWall && (
-          <div className="inspector-wall">
-            <label>
-              <span>Тип</span>
-              <select
-                value={selectedWall.kind}
-                onChange={event => {
-                  const kind = event.target.value as Wall['kind'];
-                  onChange(current => ({
-                    ...current,
-                    walls: current.walls.map(wall =>
-                      wall.id === selectedWall.id ? { ...wall, kind } : wall
-                    ),
-                  }));
-                }}
-              >
-                <option value="ext">Наружная</option>
-                <option value="int">Внутренняя</option>
-                <option value="part">Перегородка</option>
-              </select>
-            </label>
-            <label>
-              <span>Толщина (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.05"
-                value={selectedWall.thickness}
-                onChange={event => {
-                  const thickness = Math.max(0.05, Number(event.target.value) || 0.05);
-                  onChange(current => ({
-                    ...current,
-                    walls: current.walls.map(wall =>
-                      wall.id === selectedWall.id ? { ...wall, thickness } : wall
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Высота (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.1"
-                value={selectedWall.height}
-                onChange={event => {
-                  const height = Math.max(0.1, Number(event.target.value) || 0.1);
-                  onChange(current => ({
-                    ...current,
-                    walls: current.walls.map(wall =>
-                      wall.id === selectedWall.id ? { ...wall, height } : wall
-                    ),
-                  }));
-                }}
-              />
-            </label>
-          </div>
-        )}
-        {selectedOpening && (
-          <div className="inspector-opening">
-            <label>
-              <span>Тип</span>
-              <select
-                value={selectedOpening.type}
-                onChange={event => {
-                  const type = event.target.value as Opening['type'];
-                  onChange(current => ({
-                    ...current,
-                    openings: current.openings.map(opening =>
-                      opening.id === selectedOpening.id ? { ...opening, type } : opening
-                    ),
-                  }));
-                }}
-              >
-                <option value="door">Дверь</option>
-                <option value="window">Окно</option>
-                <option value="slide">Раздвижная</option>
-                <option value="proem">Проём</option>
-                <option value="glass">Стекло</option>
-              </select>
-            </label>
-            {selectedOpening.type === 'door' && (
-              <>
-                <label>
-                  <span>Сторона открывания</span>
-                  <select
-                    value={selectedOpening.side ?? 1}
-                    onChange={event => {
-                      const side = Number(event.target.value);
-                      onChange(current => ({
-                        ...current,
-                        openings: current.openings.map(opening =>
-                          opening.id === selectedOpening.id ? { ...opening, side } : opening
-                        ),
-                      }));
-                    }}
-                  >
-                    <option value={1}>По нормали стены</option>
-                    <option value={-1}>Против нормали</option>
-                  </select>
-                </label>
-                <label>
-                  <span>Петли</span>
-                  <select
-                    value={selectedOpening.hinge ?? 'b'}
-                    onChange={event => {
-                      const hinge = event.target.value as 'a' | 'b';
-                      onChange(current => ({
-                        ...current,
-                        openings: current.openings.map(opening =>
-                          opening.id === selectedOpening.id ? { ...opening, hinge } : opening
-                        ),
-                      }));
-                    }}
-                  >
-                    <option value="a">У начала стены</option>
-                    <option value="b">У конца стены</option>
-                  </select>
-                </label>
-              </>
-            )}
-            <label>
-              <span>Ширина (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.1"
-                value={selectedOpening.width}
-                onChange={event => {
-                  const width = Math.max(0.1, Number(event.target.value) || 0.1);
-                  onChange(current => ({
-                    ...current,
-                    openings: current.openings.map(opening =>
-                      opening.id === selectedOpening.id ? { ...opening, width } : opening
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Высота (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.1"
-                value={selectedOpening.height}
-                onChange={event => {
-                  const height = Math.max(0.1, Number(event.target.value) || 0.1);
-                  onChange(current => ({
-                    ...current,
-                    openings: current.openings.map(opening =>
-                      opening.id === selectedOpening.id ? { ...opening, height } : opening
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Отступ от начала стены (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={selectedOpening.offset}
-                onChange={event => {
-                  const offset = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    openings: current.openings.map(opening =>
-                      opening.id === selectedOpening.id ? { ...opening, offset } : opening
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Подоконник (м)</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={selectedOpening.sill}
-                onChange={event => {
-                  const sill = Math.max(0, Number(event.target.value) || 0);
-                  onChange(current => ({
-                    ...current,
-                    openings: current.openings.map(opening =>
-                      opening.id === selectedOpening.id ? { ...opening, sill } : opening
-                    ),
-                  }));
-                }}
-              />
-            </label>
-          </div>
-        )}
-        {selectedTrunk && (
-          <div className="inspector-trunk">
-            <label>
-              <span>Название</span>
-              <input
-                type="text"
-                value={selectedTrunk.label}
-                onChange={event => {
-                  onChange(current => ({
-                    ...current,
-                    trunks: current.trunks.map(trunk =>
-                      trunk.id === selectedTrunk.id ? { ...trunk, label: event.target.value } : trunk
-                    ),
-                  }));
-                }}
-              />
-            </label>
-            <label>
-              <span>Уровень</span>
-              <select
-                value={typeof selectedTrunk.level === 'number' ? 'custom' : selectedTrunk.level}
-                onChange={event => {
-                  const value = event.target.value;
-                  const level = value === 'custom'
-                    ? selectedTrunk.level
-                    : value === 'ceil' || value === 'wall' || value === 'floor'
-                      ? value
-                      : Number(value);
-                  if (typeof level === 'number' && !Number.isFinite(level)) return;
-                  onChange(current => ({
-                    ...current,
-                    trunks: current.trunks.map(trunk =>
-                      trunk.id === selectedTrunk.id ? { ...trunk, level, manual: true } : trunk
-                    ),
-                  }));
-                }}
-              >
-                {typeof selectedTrunk.level === 'number' && (
-                  <option value="custom">Отметка {selectedTrunk.level} м</option>
-                )}
-                <option value="ceil">За потолком</option>
-                <option value="wall">По стене</option>
-                <option value="floor">В стяжке</option>
-              </select>
-            </label>
-          </div>
-        )}
-        {!hasInspector && <p className="inspector-empty">Выберите объект на плане для редактирования</p>}
-      </div>
-
-      {/* ===== ИНЖЕНЕРНЫЕ ОПЕРАЦИИ ===== */}
-      <div className="control-section">
-        <strong>ИНЖЕНЕРНЫЕ ОПЕРАЦИИ</strong>
-        <div className="control-buttons">
-          <button type="button" onClick={onAutoLink}>Авторазводка</button>
-          <button type="button" onClick={onAutoWater}>Автокомплект ВК</button>
-          <button type="button" onClick={onAutoVent}>Автокомплект ОВ</button>
-          <button type="button" onClick={onBuildTrunks}>Магистрали</button>
-          <button type="button" onClick={onClearRoutes}>Очистить трассы</button>
-        </div>
-      </div>
-
       {/* ===== ПАРАМЕТРЫ СЦЕНЫ ===== */}
-      <div className="control-section">
-        <strong>ПАРАМЕТРЫ СЦЕНЫ</strong>
+      <details className="control-section">
+        <summary><strong>ПАРАМЕТРЫ СЦЕНЫ</strong></summary>
         <label>
           <span>Высота стен (м)</span>
           <input
@@ -1213,47 +534,15 @@ export default function ControlPanel({
           />
           <strong>{scene3d.flowSpeed.toFixed(1)}</strong>
         </label>
-      </div>
+      </details>
 
       {/* ===== КАСТОМ ===== */}
-      <div className="control-section">
-        <strong>КАСТОМ</strong>
+      <details className="control-section" open>
+        <summary><strong>КАСТОМ</strong></summary>
         <div className="control-buttons">
-          <button type="button" onClick={() => { setCabinetInitial(createCabinetModule()); setCabinetOpen(true); }}>
-            ✚ Конструктор шкафа
-          </button>
-          <button type="button" onClick={() => setFurnitureOpen(true)}>
-            ✚ Конструктор мебели
-          </button>
+          <button type="button" onClick={onOpenConstructor}>✚ Конструктор объекта</button>
         </div>
-      </div>
-
-      {furnitureOpen && (
-        <div className="catalog-modal-backdrop" onClick={() => setFurnitureOpen(false)}>
-          <div className="catalog-modal" onClick={event => event.stopPropagation()}>
-            <FurnitureConstructor
-              onPlace={entry => {
-                onBeginPlacement(entry);
-                setFurnitureOpen(false);
-              }}
-              onClose={() => setFurnitureOpen(false)}
-            />
-          </div>
-        </div>
-      )}
-
-      {cabinetOpen && (
-        <div className="catalog-modal-backdrop" onClick={() => { setCabinetOpen(false); setCabinetInitial(undefined); }}>
-          <div className="catalog-modal" onClick={event => event.stopPropagation()}>
-            <CabinetConstructor
-              initialModule={cabinetInitial}
-              onSave={handleSaveCabinet}
-              onPlace={handlePlaceCabinet}
-              onClose={() => { setCabinetOpen(false); setCabinetInitial(undefined); }}
-            />
-          </div>
-        </div>
-      )}
+      </details>
     </section>
   );
 }

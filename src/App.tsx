@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore, type Tool } from './state/store';
 import HelpOverlay from './components/HelpOverlay';
+import ObjectConstructor from './components/ObjectConstructor';
+import { cabinetCatalogEntry } from './domain/cabinet';
 import Plan2D from './components/Plan2D';
 import Plan3D from './components/Plan3D';
 import CatalogPanel from './components/CatalogPanel';
@@ -18,7 +20,7 @@ import { getProjectVariantSavedAt } from './domain/project-workflows';
 import { createPrintSheetData, printablePlanSvg, type PrintSystem } from './domain/print-sheets';
 import { calculateWater, type WaterCalculation } from './domain/water';
 import { calculateVentilation, type VentilationCalculation } from './domain/ventilation';
-import type { Project } from './domain/types';
+import type { Item, Project } from './domain/types';
 import './App.css';
 
 type WorkspaceSection = 'plan' | 'floors' | 'settings' | 'electrical' | 'board' | 'specification' | 'estimate' | 'water' | 'ventilation' | 'audit';
@@ -143,6 +145,13 @@ export default function App() {
   } = useStore();
 
   const [gridStep, setGridStep] = useState(0.05);
+  const [constructorOpen, setConstructorOpen] = useState(false);
+  const [constructorItem, setConstructorItem] = useState<Item | undefined>(undefined);
+
+  function openConstructor(item?: Item) {
+    setConstructorItem(item);
+    setConstructorOpen(true);
+  }
   const [helpOpen, setHelpOpen] = useState(() => {
     try {
       return localStorage.getItem('electroplan.helpSeen') !== '1';
@@ -578,6 +587,7 @@ export default function App() {
                         onChange={updateFloor}
                         onCancelPlacement={cancelCatalogPlacement}
                         onSaveToLibrary={saveSelectedItemToLibrary}
+                        onEditObject={item => openConstructor(item)}
                         showHeatmap={showHeatmap}
                         flowEnabled={Boolean(project.settings['scene3d.flow'] ?? true)}
                         flowSpeed={Number(project.settings['scene3d.flowSpeed'] ?? 1)}
@@ -586,28 +596,15 @@ export default function App() {
                       />
                       <ControlPanel
                         floor={floor}
-                        circuits={project.circuits}
                         settings={project.settings}
-                        selected={selected}
-                        tool={tool}
-                        placement={placementEntry}
-                        routeHeight={routeHeight}
-                        routeFillet={routeFillet}
                         showHeatmap={showHeatmap}
                         planView={planView}
-                        onSelect={select}
                         onChange={updateFloor}
                         onUpdateSetting={updateSetting}
-                        onSetTool={setTool}
-                        onBeginPlacement={beginCatalogPlacement}
-                        onCancelPlacement={cancelCatalogPlacement}
                         onToggleHeatmap={toggleHeatmap}
-                        onSaveCabinet={saveCabinetToLibrary}
+                        onOpenConstructor={() => openConstructor()}
                         onAutoLink={runAutoRoute}
-                        onAutoWater={runAutoWater}
-                        onAutoVent={runAutoVentilation}
                         onBuildTrunks={runBuildTrunks}
-                        onClearRoutes={runClearRoutes}
                       />
                     </div>
                   ) : (
@@ -1026,6 +1023,33 @@ export default function App() {
       )}
 
       {helpOpen && <HelpOverlay onClose={closeHelp} />}
+
+      {constructorOpen && (
+        <div className="catalog-modal-backdrop" onClick={() => setConstructorOpen(false)}>
+          <div className="catalog-modal" onClick={event => event.stopPropagation()}>
+            <ObjectConstructor
+              initialItem={constructorItem}
+              onPlaceEntry={entry => {
+                beginCatalogPlacement(entry);
+                setConstructorOpen(false);
+              }}
+              onUpdateItem={item => {
+                updateFloor(current => ({
+                  ...current,
+                  items: current.items.map(candidate => candidate.id === item.id ? item : candidate),
+                }));
+                setConstructorOpen(false);
+              }}
+              onSaveModule={saveCabinetToLibrary}
+              onPlaceModule={module => {
+                beginCatalogPlacement(cabinetCatalogEntry(module));
+                setConstructorOpen(false);
+              }}
+              onClose={() => setConstructorOpen(false)}
+            />
+          </div>
+        </div>
+      )}
     </main>
   );
 }

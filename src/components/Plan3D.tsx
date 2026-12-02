@@ -535,7 +535,7 @@ export default function Plan3D({
           }
           const baseColor = item.color ?? itemColor(item.kind);
           const top = Math.max(item.z0 + 0.03, item.z1);
-          if (item.kind === 'solid' && item.poly && item.poly.length >= 3) {
+          if (item.poly && item.poly.length >= 3) {
             addFace(itemPolygon(item), item.z0, top, baseColor);
           } else {
             for (const part of buildItemParts(item, baseColor)) {
