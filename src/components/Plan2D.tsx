@@ -1886,9 +1886,9 @@ export default function Plan2D({
             </div>
           </div>
         )}
-        <button type="button" onClick={() => onPrintSheet('elec')}>Лист ЭМ · PDF</button>
-        <button type="button" onClick={() => onPrintSheet('water')}>Лист ВК · PDF</button>
-        <button type="button" onClick={() => onPrintSheet('vent')}>Лист ОВ · PDF</button>
+        <button type="button" title="План электрики с высотами установки розеток и выключателей, без мебели" onClick={() => onPrintSheet('elec')}>Электрика · PDF</button>
+        <button type="button" title="План водоснабжения и канализации с высотами" onClick={() => onPrintSheet('water')}>Вода и канализация · PDF</button>
+        <button type="button" title="План вентиляции с высотами и воздухообменом" onClick={() => onPrintSheet('vent')}>Вентиляция · PDF</button>
       </div>
     </div>
   );

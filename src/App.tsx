@@ -391,7 +391,10 @@ export default function App() {
         water: waterReport.calculation,
         ventilation: ventilationReport.calculation,
       });
-      setPrintSheet({ data, planSvg: printablePlanSvg(svg, system) });
+      setPrintSheet({
+        data,
+        planSvg: printablePlanSvg(svg, system, floor.nodes.map(node => ({ id: node.id, x: node.x, y: node.y, h: node.h }))),
+      });
       setError(null);
     } catch (reason) {
       setError(reason instanceof Error ? `Лист не сформирован: ${reason.message}` : 'Лист не сформирован.');

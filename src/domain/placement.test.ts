@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findClashes, resolveItemMove } from './placement';
+import { findClashes, resolveItemMove, snapNodeToWall } from './placement';
 import type { Floor, Item, Wall } from './types';
 
 const wall: Wall = {
@@ -51,6 +51,19 @@ describe('placement physics', () => {
     const result = resolveItemMove(floor([], [counter, coffee]), coffee, { x: 2.3, y: 2.1 }, { magnet: false });
 
     expect(result).toMatchObject({ ok: true, surfaceId: 'counter' });
+  });
+});
+
+describe('wall mounting for electrical nodes', () => {
+  it('snaps a node near a wall onto its face and keeps far points free', () => {
+    const walls = [wall];
+    const near = snapNodeToWall(walls, { x: 0.2, y: 2 });
+    expect(near).not.toBeNull();
+    expect(near!.x).toBeCloseTo(0.08);
+    expect(near!.y).toBeCloseTo(2);
+    const otherSide = snapNodeToWall(walls, { x: -0.2, y: 2 });
+    expect(otherSide!.x).toBeCloseTo(-0.08);
+    expect(snapNodeToWall(walls, { x: 1.5, y: 2 })).toBeNull();
   });
 });
 

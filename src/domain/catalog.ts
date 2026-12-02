@@ -1,4 +1,4 @@
-import { resolveItemMove, type PlacementOptions } from './placement';
+import { resolveItemMove, snapNodeToWall, type PlacementOptions } from './placement';
 import type { Circuit, Floor, Pt } from './types';
 
 export type CatalogCategory = 'kitchen' | 'furniture' | 'bathroom' | 'technology' | 'electrical' | 'water' | 'ventilation' | 'my';
@@ -213,11 +213,14 @@ export function placeCatalogEntry(
   }
 
   if (entry.kind === 'electrical') {
+    // Розетки и выключатели ставятся на стену: узел притягивается к её грани,
+    // высота установки берётся из каталога (розетка 0.3 м, выключатель 0.9 м)
+    const wallPoint = snapNodeToWall(floor.walls, point);
     const node = {
       id: nextId(entry.id),
       kind: entry.nodeKind,
-      x: point.x,
-      y: point.y,
+      x: wallPoint?.x ?? point.x,
+      y: wallPoint?.y ?? point.y,
       h: entry.height,
       count: 1,
       circuitId: entry.circuitKind ? defaultCircuit(circuits, entry.circuitKind) : null,

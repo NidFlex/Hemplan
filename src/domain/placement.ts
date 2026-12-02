@@ -110,6 +110,15 @@ function findSurface(floor: Pick<Floor, 'items'>, item: Item, x: number, y: numb
     .sort((a, b) => b.z1 - a.z1)[0]?.id;
 }
 
+export function snapNodeToWall(walls: Pick<Floor, 'walls'>['walls'], point: Pt, tolerance = 0.3): Pt | null {
+  const nearest = nearestWall({ walls }, point);
+  if (!nearest || nearest.distance > tolerance) return null;
+  const dot = (point.x - nearest.x) * nearest.nx + (point.y - nearest.y) * nearest.ny;
+  const side = dot >= 0 ? 1 : -1;
+  const offset = nearest.wall.thickness / 2 + 0.02;
+  return { x: nearest.x + nearest.nx * side * offset, y: nearest.y + nearest.ny * side * offset };
+}
+
 export type Clash = { aId: string; bId?: string; kind: 'wall' | 'item' };
 
 export function findClashes(floor: Pick<Floor, 'walls' | 'items'>): Clash[] {

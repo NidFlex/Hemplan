@@ -79,7 +79,7 @@ export function createPrintSheetData(
   if (system === 'elec') {
     const calculation = calculations.electrical;
     if (!calculation) throw new RangeError('Расчёт ЭМ недоступен: исправьте ошибки входных данных.');
-    title = 'Схема электрическая квартирная · ЭМ';
+    title = 'Электрика квартиры: план, высоты установки, расчёт групп';
     metrics = [
       { label: 'Расчётная нагрузка', value: `${numberText(calculation.apartmentDemandPower, 0)} Вт` },
       { label: 'Ток ввода', value: `${numberText(calculation.inputCurrent, 1)} А` },
@@ -103,7 +103,7 @@ export function createPrintSheetData(
   } else if (system === 'water') {
     const calculation = calculations.water;
     if (!calculation) throw new RangeError('Расчёт ВК недоступен: исправьте ошибки входных данных.');
-    title = 'Схема водоснабжения и канализации · ВК';
+    title = 'Водоснабжение и канализация: план, высоты, расчёт';
     metrics = [
       { label: 'Расход ХВ / ГВ', value: `${numberText(calculation.coldFlow, 2)} / ${numberText(calculation.hotFlow, 2)} л/с` },
       { label: 'Длина труб', value: `${numberText(calculation.coldLength + calculation.hotLength, 1)} м` },
@@ -127,7 +127,7 @@ export function createPrintSheetData(
   } else {
     const calculation = calculations.ventilation;
     if (!calculation) throw new RangeError('Расчёт ОВ недоступен: исправьте ошибки входных данных.');
-    title = 'Схема вентиляции · ОВ';
+    title = 'Вентиляция: план, высоты, расчёт воздухообмена';
     metrics = [
       { label: 'Расход вытяжки / притока', value: `${numberText(calculation.totalExhaust, 0)} / ${numberText(calculation.totalSupply, 0)} м³/ч` },
       { label: 'Требуемая вытяжка', value: `${numberText(calculation.totalRequired, 0)} м³/ч` },
@@ -190,7 +190,9 @@ export function createPrintSheetData(
 
 export { printSheetLegend, type LegendEntry } from './legend';
 
-export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem): string {
+export type PrintNodeMark = { id: string; x: number; y: number; h: number };
+
+export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem, nodes: PrintNodeMark[] = []): string {
   const clone = svg.cloneNode(true) as SVGSVGElement;
   const viewBox = svg.viewBox.baseVal;
   if (viewBox.width <= 0 || viewBox.height <= 0) {
@@ -202,6 +204,21 @@ export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem): strin
   clone.querySelectorAll<SVGElement>('[data-system]').forEach(element => {
     if (element.getAttribute('data-system') !== system) element.remove();
   });
+  clone.querySelectorAll<SVGElement>('[data-resize-corner]').forEach(element => element.remove());
+  if (system === 'elec') {
+    // На листе электрики мебель не нужна: только контур, узлы и трассы
+    clone.querySelectorAll<SVGElement>('[data-kind="item"]').forEach(element => element.remove());
+    for (const node of nodes) {
+      const mark = clone.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'text');
+      mark.setAttribute('x', String(node.x + 0.1));
+      mark.setAttribute('y', String(node.y - 0.12));
+      mark.setAttribute('font-size', '0.085');
+      mark.setAttribute('fill', '#596579');
+      mark.setAttribute('font-family', 'monospace');
+      mark.textContent = `h=${node.h.toFixed(2)}`;
+      clone.appendChild(mark);
+    }
+  }
   clone.querySelectorAll<SVGElement>('[fill="#0b121e"], [fill="#111b2a"], [fill="#101825"]').forEach(element => {
     element.setAttribute('fill', element.getAttribute('fill') === '#0b121e' ? '#ffffff' : '#f5f7fa');
   });

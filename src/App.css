@@ -1037,3 +1037,18 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Desktop: всё приложение вписано в окно, скроллятся только внутренние области */
+@media (min-width: 781px) {
+  .app-shell { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+  .topbar { flex: none; }
+  .workspace { flex: 1; min-height: 0; width: 100%; max-width: none; margin: 0; }
+  .sidebar { position: static; height: 100%; overflow-y: auto; }
+  .content { min-height: 0; overflow-y: auto; padding: 16px clamp(16px, 2.5vw, 36px) 46px; display: flex; flex-direction: column; }
+  .content > * { flex: none; }
+  .plan-with-control { flex: 1; min-height: 0; align-items: stretch; }
+  .plan-editor { display: flex; flex-direction: column; min-height: 0; }
+  .plan-canvas-wrap { flex: 1; min-height: 260px; }
+  .plan-canvas { height: 100%; }
+  .control-panel { max-height: 100%; overflow-y: auto; }
+}
