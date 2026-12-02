@@ -1,4 +1,4 @@
-import { polygonsIntersect, rectPolygon, wallPolygon } from './geometry';
+import { itemPolygon, solidPolygonsIntersect, wallPolygon } from './geometry';
 import type { Floor, Item, Pt } from './types';
 
 const wallMountedKinds = new Set(['ac', 'panel', 'towel', 'hood', 'screen', 'shelf']);
@@ -31,17 +31,17 @@ export type ItemPlacement = {
 
 function collidesWithWall(floor: Pick<Floor, 'walls'>, item: Item, x: number, y: number, rot: number) {
   if (wallMountedKinds.has(item.kind)) return false;
-  const polygon = rectPolygon({ ...item, x, y, rot });
-  return floor.walls.some(wall => polygonsIntersect(polygon, wallPolygon(wall)));
+  const polygon = itemPolygon({ ...item, x, y, rot });
+  return floor.walls.some(wall => solidPolygonsIntersect(polygon, wallPolygon(wall)));
 }
 
 function collidesWithItem(floor: Pick<Floor, 'items'>, item: Item, x: number, y: number, rot: number) {
   if (flatKinds.has(item.kind)) return false;
-  const polygon = rectPolygon({ ...item, x, y, rot });
+  const polygon = itemPolygon({ ...item, x, y, rot });
   return floor.items.some(other => {
     if (other.id === item.id || other.hostId === item.id || item.hostId === other.id || flatKinds.has(other.kind)) return false;
     if (item.z1 <= other.z0 + 0.01 || other.z1 <= item.z0 + 0.01) return false;
-    return polygonsIntersect(polygon, rectPolygon(other));
+    return solidPolygonsIntersect(polygon, itemPolygon(other));
   });
 }
 
@@ -117,15 +117,15 @@ export function findClashes(floor: Pick<Floor, 'walls' | 'items'>): Clash[] {
   const solid = floor.items.filter(item => !flatKinds.has(item.kind));
   for (let i = 0; i < solid.length; i++) {
     const a = solid[i];
-    const polygon = rectPolygon(a);
-    if (!wallMountedKinds.has(a.kind) && floor.walls.some(wall => polygonsIntersect(polygon, wallPolygon(wall)))) {
+    const polygon = itemPolygon(a);
+    if (!wallMountedKinds.has(a.kind) && floor.walls.some(wall => solidPolygonsIntersect(polygon, wallPolygon(wall)))) {
       out.push({ aId: a.id, kind: 'wall' });
     }
     for (let j = i + 1; j < solid.length; j++) {
       const b = solid[j];
       if (a.hostId === b.id || b.hostId === a.id || (a.hostId && a.hostId === b.hostId)) continue;
       if (a.z1 <= b.z0 + 0.005 || b.z1 <= a.z0 + 0.005) continue;
-      if (polygonsIntersect(polygon, rectPolygon(b))) out.push({ aId: a.id, bId: b.id, kind: 'item' });
+      if (solidPolygonsIntersect(polygon, itemPolygon(b))) out.push({ aId: a.id, bId: b.id, kind: 'item' });
     }
   }
   return out;

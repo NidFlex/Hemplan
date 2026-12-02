@@ -25,7 +25,7 @@ export function saveItemToProjectLibrary(item: Item): Record<string, unknown> {
     ih: item.z1 - item.z0,
     watt: item.watt,
     m: item.module ? cloneRecord(item.module) : null,
-    poly: null,
+    poly: item.poly ? JSON.parse(JSON.stringify(item.poly)) as Array<{ x: number; y: number }> : null,
   };
 }
 
@@ -45,6 +45,10 @@ export function libraryEntryToCatalogEntry(value: Record<string, unknown>): Cata
     return null;
   }
   const module = isRecord(value.m) ? cloneRecord(value.m) : undefined;
+  const poly = Array.isArray(value.poly)
+    ? value.poly.filter(point => isRecord(point) && finite(point.x) && finite(point.y))
+      .map(point => ({ x: Number(point.x), y: Number(point.y) }))
+    : [];
   const placementHeight = kind === 'module' && module && finite(module.e)
     ? height - module.e
     : height;
@@ -62,6 +66,7 @@ export function libraryEntryToCatalogEntry(value: Record<string, unknown>): Cata
     watt,
     color,
     module,
+    poly: poly.length >= 3 ? poly : undefined,
     libraryId: id,
   };
 }

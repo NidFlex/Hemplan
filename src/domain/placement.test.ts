@@ -68,6 +68,20 @@ describe('clash inventory for plan highlighting', () => {
     expect(clashes).toEqual([{ aId: 'sofa', bId: 'overlap', kind: 'item' }]);
   });
 
+  it('uses the actual contour for collisions instead of the bounding box', () => {
+    const contour = item('contour', {
+      kind: 'solid', x: 0, y: 0, w: 1, h: 1,
+      poly: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 0.4 }, { x: 0.4, y: 0.4 }, { x: 0.4, y: 1 }, { x: 0, y: 1 }],
+    });
+    const inNotch = item('in-notch', { x: 0.5, y: 0.5, w: 0.4, h: 0.4 });
+    const inBody = item('in-body', { x: 0.1, y: 0.1, w: 0.4, h: 0.4 });
+
+    expect(resolveItemMove(floor([], [contour, inNotch]), inNotch, { x: 0.5, y: 0.5 }, { magnet: false }).ok).toBe(true);
+    expect(resolveItemMove(floor([], [contour, inBody]), inBody, { x: 0.1, y: 0.1 }, { magnet: false }).ok).toBe(false);
+    expect(findClashes(floor([], [contour, inNotch]))).toEqual([]);
+    expect(findClashes(floor([], [contour, inBody]))).toEqual([{ aId: 'contour', bId: 'in-body', kind: 'item' }]);
+  });
+
   it('reports wall intersections but exempts wall-mounted kinds', () => {
     const sofa = item('sofa', { x: -0.3, y: 1 });
     const hood = item('hood', { kind: 'hood', x: -0.3, y: 2 });

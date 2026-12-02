@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRooms, distToSegment, polygonsIntersect, rectPolygon, wallFrame } from './geometry';
+import { buildRooms, distToSegment, isConvexPolygon, itemPolygon, polygonTriangles, polygonsIntersect, rectPolygon, solidPolygonsIntersect, wallFrame } from './geometry';
 import type { Floor, Wall } from './types';
 
 const wall = (id: string, ax: number, ay: number, bx: number, by: number, thickness = 0.12): Wall => ({
@@ -23,6 +23,31 @@ describe('geometry primitives', () => {
     const frame = wallFrame(wall('w', 1, 1, 4, 5));
     expect(Math.hypot(frame.ux, frame.uy)).toBeCloseTo(1);
     expect(Math.hypot(frame.nx, frame.ny)).toBeCloseTo(1);
+  });
+
+  it('translates and rotates custom item polygons around the item center', () => {
+    const item = {
+      x: 2, y: 1, w: 1, h: 1, rot: 90,
+      poly: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0.5, y: 1 }],
+    };
+    const polygon = itemPolygon(item);
+    expect(polygon[0].x).toBeCloseTo(3);
+    expect(polygon[0].y).toBeCloseTo(1);
+    expect(polygon[2].x).toBeCloseTo(2);
+    expect(polygon[2].y).toBeCloseTo(1.5);
+    expect(itemPolygon({ ...item, poly: undefined })).toEqual(rectPolygon(item));
+    expect(itemPolygon(item, { x: 0, y: 0 })[0].x).toBeCloseTo(1);
+  });
+
+  it('triangulates concave contours and detects their real overlaps', () => {
+    const contour = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 0.4 }, { x: 0.4, y: 0.4 }, { x: 0.4, y: 1 }, { x: 0, y: 1 }];
+    expect(isConvexPolygon(contour)).toBe(false);
+    expect(polygonTriangles(contour)).toHaveLength(4);
+    const notch = [{ x: 0.5, y: 0.5 }, { x: 0.9, y: 0.5 }, { x: 0.9, y: 0.9 }, { x: 0.5, y: 0.9 }];
+    const body = [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.1 }, { x: 0.5, y: 0.5 }, { x: 0.1, y: 0.5 }];
+    expect(solidPolygonsIntersect(contour, notch)).toBe(false);
+    expect(solidPolygonsIntersect(contour, body)).toBe(true);
+    expect(isConvexPolygon(notch)).toBe(true);
   });
 
   it('rotates a rectangle around its center and treats touching edges as non-overlapping', () => {

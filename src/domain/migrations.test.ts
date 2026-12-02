@@ -54,6 +54,27 @@ describe('v43 project migration', () => {
     expect(() => validateProject({ schemaVersion: 1, floors: [] })).toThrow();
   });
 
+  it('migrates custom contour polygons and drops degenerate ones', () => {
+    const migrated = migrateProject({
+      doc: {
+        walls: [],
+        items: [
+          {
+            id: 'contour', kind: 'solid', x: 1, y: 1, w: 1, h: 1, z0: 0, ih: 0.9, col: '#9B6BFF',
+            poly: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 0.6 }, { x: 0.4, y: 1 }, { x: 0, y: 0.6 }],
+          },
+          { id: 'broken', kind: 'solid', x: 0, y: 0, w: 1, h: 1, poly: [{ x: 0, y: 0 }, { x: 1, y: 0 }] },
+        ],
+      },
+    });
+    const items = migrated.floors[0].items;
+    expect(items[0].poly).toHaveLength(5);
+    expect(items[0].poly?.[3]).toEqual({ x: 0.4, y: 1 });
+    expect(items[0].extra?.poly).toBeUndefined();
+    expect(items[1].poly).toBeUndefined();
+    expect(validateProject(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated);
+  });
+
   it('keeps the legacy absolute item top elevation when migrating ih', () => {
     const migrated = migrateProject({
       doc: {

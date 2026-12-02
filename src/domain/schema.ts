@@ -45,6 +45,7 @@ const itemSchema = z.object({
   insetId: z.string().optional(),
   locked: z.boolean().optional(),
   module: z.record(z.string(), z.unknown()).optional(),
+  poly: z.array(ptSchema).optional(),
   extra: extraSchema,
 }).strict();
 

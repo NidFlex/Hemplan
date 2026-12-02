@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
-import { buildRooms, openingCenter, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
+import { buildRooms, openingCenter, polyBounds, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
+import { shade } from '../domain/color';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { findClashes, resolveItemMove, type PlacementOptions } from '../domain/placement';
 import { createOrthogonalRouter } from '../domain/routing';
@@ -17,7 +18,7 @@ import {
 import type { PrintSystem } from '../domain/print-sheets';
 import type { Circuit, Floor, Item, Node, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
 
-type Tool = 'select' | 'wall' | 'room' | 'contour' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
+type Tool = 'select' | 'wall' | 'room' | 'contour' | 'poly' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 type RouteKind = 'link' | 'water' | 'drain' | 'vent' | 'trunk';
 type RoutePath = { key: string; kind: RouteKind; id: string; system: PrintSystem; color: string; points: RoutePoint[]; tap?: Pt };
 export type Selection =
@@ -151,6 +152,7 @@ function itemColor(kind: string) {
   if (['fridge', 'washer', 'dw', 'oven'].includes(kind)) return '#8897aa';
   if (['sink', 'basin', 'wc', 'tub', 'shower'].includes(kind)) return '#56aebe';
   if (kind === 'rug') return '#78634a';
+  if (kind === 'solid') return '#9b6bff';
   return colors.item;
 }
 
@@ -287,6 +289,7 @@ export default function Plan2D({
   const [drawingPreview, setDrawingPreview] = useState<{ start: Pt; end: Pt } | null>(null);
   const [roomPreview, setRoomPreview] = useState<Pt[] | null>(null);
   const [contourPreview, setContourPreview] = useState<Pt[] | null>(null);
+  const [polyPreview, setPolyPreview] = useState<Pt[] | null>(null);
   const [measurePreview, setMeasurePreview] = useState<{ start: Pt; end: Pt } | null>(null);
   const [placementMessage, setPlacementMessage] = useState('');
   const [trunkMemberSelectionState, setTrunkMemberSelectionState] = useState({ trunkId: '', memberId: '' });
@@ -309,12 +312,14 @@ export default function Plan2D({
         z1: placement.elevation + placement.height,
         label: placement.label,
         watt: placement.watt,
+        poly: placement.poly,
       };
       const result = resolveItemMove(floor, candidate, { x: candidate.x, y: candidate.y }, placementOptions);
       return {
         kind: 'item' as const,
         x: result.x, y: result.y, rot: result.rot, ok: result.ok,
         w: placement.width, h: placement.depth, itemKind: placement.itemKind,
+        poly: placement.poly,
       };
     }
     return { kind: 'point' as const, x: snap(placePointer.x, gridStep), y: snap(placePointer.y, gridStep), ok: true };
@@ -658,6 +663,12 @@ export default function Plan2D({
       } else {
         setContourPreview([...contourPreview, snapped]);
       }
+      return;
+    }
+
+    if (tool === 'poly') {
+      const snapped = { x: snap(point.x, gridStep > 0 ? gridStep : 0.1), y: snap(point.y, gridStep > 0 ? gridStep : 0.1) };
+      setPolyPreview(current => current ? [...current, snapped] : [snapped]);
       return;
     }
 
@@ -1077,6 +1088,33 @@ export default function Plan2D({
     setContourPreview(null);
   }
 
+  function finishPoly() {
+    if (!polyPreview || polyPreview.length < 3) {
+      setPolyPreview(null);
+      return;
+    }
+    const bounds = polyBounds(polyPreview);
+    const item: Item = {
+      id: `solid-${crypto.randomUUID()}`,
+      kind: 'solid',
+      x: bounds.x,
+      y: bounds.y,
+      w: Math.max(0.01, bounds.w),
+      h: Math.max(0.01, bounds.h),
+      rot: 0,
+      z0: 0,
+      z1: 0.9,
+      label: 'Свой контур',
+      watt: 0,
+      color: '#9b6bff',
+      poly: polyPreview.map(point => ({ x: point.x - bounds.x, y: point.y - bounds.y })),
+    };
+    onChange(current => ({ ...current, items: [...current.items, item] }));
+    onSelect({ kind: 'item', id: item.id });
+    setPolyPreview(null);
+    setPlacementMessage('Контур создан · задайте высоту в инспекторе');
+  }
+
   return (
     <div className="plan-editor">
       <div className="plan-toolbar">
@@ -1101,6 +1139,7 @@ export default function Plan2D({
           setDrawingPreview(null);
           setRoomPreview(null);
           setContourPreview(null);
+          setPolyPreview(null);
           setMeasurePreview(null);
         }}
         onBlur={() => { spaceRef.current = false; }}
@@ -1119,6 +1158,12 @@ export default function Plan2D({
           }
           if (tool === 'contour' && (event.key === 'Enter' || event.key === 'Escape')) {
             finishContour();
+            event.preventDefault();
+            return;
+          }
+          if (tool === 'poly' && (event.key === 'Enter' || event.key === 'Escape')) {
+            if (event.key === 'Enter') finishPoly();
+            else setPolyPreview(null);
             event.preventDefault();
             return;
           }
@@ -1343,12 +1388,15 @@ export default function Plan2D({
           const cabinetPoints = chamfer > 0
             ? `0,0 ${item.w},0 ${item.w},${item.h * (1 - chamfer)} ${item.w * (1 - chamfer)},${item.h} 0,${item.h}`
             : '';
+          const solidPoly = item.kind === 'solid' && item.poly && item.poly.length >= 3 ? item.poly : null;
           return (
             <g key={item.id} transform={`translate(${item.x} ${item.y})`} data-kind="item" data-id={item.id}>
               <g transform={`rotate(${item.rot} ${item.w / 2} ${item.h / 2})`}>
-                {cabinet && chamfer > 0
-                  ? <polygon points={cabinetPoints} fill={fill} fillOpacity=".82" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />
-                  : <rect width={item.w} height={item.h} rx="0.035" fill={fill} fillOpacity=".72" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />}
+                {solidPoly
+                  ? <polygon points={polygonPoints(solidPoly)} fill={fill} fillOpacity=".94" stroke={isSelected ? colors.itemSelected : shade(fill, 0.6)} strokeWidth={isSelected ? '0.035' : '0.02'} />
+                  : cabinet && chamfer > 0
+                    ? <polygon points={cabinetPoints} fill={fill} fillOpacity=".82" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />
+                    : <rect width={item.w} height={item.h} rx="0.035" fill={fill} fillOpacity=".72" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />}
                 {item.w > 0.7 && item.h > 0.35 && <text x={item.w / 2} y={item.h / 2} className="plan-item-label" textAnchor="middle" dominantBaseline="middle">{item.label}</text>}
                 {clashIds.has(item.id) && (
                   <rect x="-0.02" y="-0.02" width={item.w + 0.04} height={item.h + 0.04} fill="#ff3d8a" fillOpacity=".16" stroke="#ff3d8a" strokeWidth="0.03" pointerEvents="none" />
@@ -1421,7 +1469,9 @@ export default function Plan2D({
         {placementGhost && placementGhost.kind === 'item' && (
           <g transform={`translate(${placementGhost.x} ${placementGhost.y})`} opacity="0.78" pointerEvents="none">
             <g transform={`rotate(${placementGhost.rot} ${placementGhost.w / 2} ${placementGhost.h / 2})`}>
-              <rect width={placementGhost.w} height={placementGhost.h} rx="0.035" fill={itemColor(placementGhost.itemKind)} fillOpacity=".5" />
+              {placementGhost.poly
+                ? <polygon points={polygonPoints(placementGhost.poly)} fill={itemColor(placementGhost.itemKind)} fillOpacity=".5" />
+                : <rect width={placementGhost.w} height={placementGhost.h} rx="0.035" fill={itemColor(placementGhost.itemKind)} fillOpacity=".5" />}
               <rect x="-0.02" y="-0.02" width={placementGhost.w + 0.04} height={placementGhost.h + 0.04} fill="none" stroke={placementGhost.ok ? colors.vent : '#ff3d8a'} strokeWidth="0.035" strokeDasharray=".1 .07" />
             </g>
           </g>
@@ -1464,6 +1514,22 @@ export default function Plan2D({
           </g>
         )}
 
+        {polyPreview && polyPreview.length > 0 && (
+          <g pointerEvents="none">
+            <polygon
+              points={polygonPoints(polyPreview)}
+              fill="#9b6bff"
+              fillOpacity=".18"
+              stroke="#9b6bff"
+              strokeWidth="0.04"
+              strokeDasharray=".08 .06"
+            />
+            {polyPreview.map((point, index) => (
+              <circle key={index} cx={point.x} cy={point.y} r="0.06" fill="#9b6bff" />
+            ))}
+          </g>
+        )}
+
         {measurePreview && (
           <g>
             <line
@@ -1497,6 +1563,8 @@ export default function Plan2D({
               ? `Кликайте точки контура комнаты · Enter — завершить · Esc — отмена${roomPreview ? ` · ${roomPreview.length} точек` : ''}`
               : tool === 'contour'
                 ? `Кликайте точки контура · Enter — завершить · Esc — отмена${contourPreview ? ` · ${contourPreview.length} точек` : ''}`
+                : tool === 'poly'
+                  ? `Кликайте точки своего контура · Enter — замкнуть призму · Esc — отмена${polyPreview ? ` · ${polyPreview.length} точек` : ''}`
                 : tool === 'measure'
                   ? 'Кликните начальную точку, затем конечную для измерения расстояния'
                   : tool === 'delete'

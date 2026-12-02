@@ -50,6 +50,25 @@ export function rectPolygon(item: Pick<Floor['items'][number], 'x' | 'y' | 'w' |
   });
 }
 
+export function itemPolygon(
+  item: Pick<Floor['items'][number], 'x' | 'y' | 'w' | 'h' | 'rot' | 'poly'>,
+  position?: Pt,
+): Pt[] {
+  const x = position?.x ?? item.x;
+  const y = position?.y ?? item.y;
+  if (!item.poly || item.poly.length < 3) return rectPolygon({ ...item, x, y });
+  const cx = item.w / 2;
+  const cy = item.h / 2;
+  const angle = item.rot * Math.PI / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return item.poly.map(point => {
+    const dx = point.x - cx;
+    const dy = point.y - cy;
+    return { x: x + cx + dx * cos - dy * sin, y: y + cy + dx * sin + dy * cos };
+  });
+}
+
 export function polygonsIntersect(a: Pt[], b: Pt[]): boolean {
   if (a.length < 3 || b.length < 3) return false;
   for (const polygon of [a, b]) {
@@ -72,6 +91,79 @@ export function polygonsIntersect(a: Pt[], b: Pt[]): boolean {
     }
   }
   return true;
+}
+
+export function isConvexPolygon(points: Pt[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const c = points[(i + 2) % points.length];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(cross) <= EPSILON) continue;
+    const current = cross > 0 ? 1 : -1;
+    if (sign === 0) sign = current;
+    else if (sign !== current) return false;
+  }
+  return true;
+}
+
+function pointInTriangle(point: Pt, a: Pt, b: Pt, c: Pt): boolean {
+  const d1 = (point.x - b.x) * (a.y - b.y) - (a.x - b.x) * (point.y - b.y);
+  const d2 = (point.x - c.x) * (b.y - c.y) - (b.x - c.x) * (point.y - c.y);
+  const d3 = (point.x - a.x) * (c.y - a.y) - (c.x - a.x) * (point.y - a.y);
+  const hasNegative = d1 < 0 || d2 < 0 || d3 < 0;
+  const hasPositive = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(hasNegative && hasPositive);
+}
+
+export function polygonTriangles(points: Pt[]): Pt[][] {
+  if (points.length < 3) return [];
+  if (points.length === 3) return [[...points]];
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const j = (i + 1) % points.length;
+    area += points[i].x * points[j].y - points[j].x * points[i].y;
+  }
+  const indices = points.map((_, index) => index);
+  if (area < 0) indices.reverse();
+  const triangles: Pt[][] = [];
+  let guard = 0;
+  while (indices.length > 3 && guard++ < 1000) {
+    let clipped = false;
+    for (let i = 0; i < indices.length; i++) {
+      const prev = (i - 1 + indices.length) % indices.length;
+      const next = (i + 1) % indices.length;
+      const a = points[indices[prev]];
+      const b = points[indices[i]];
+      const c = points[indices[next]];
+      const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      if (cross <= EPSILON) continue;
+      let containsPoint = false;
+      for (let j = 0; j < indices.length; j++) {
+        if (j === prev || j === i || j === next) continue;
+        if (pointInTriangle(points[indices[j]], a, b, c)) {
+          containsPoint = true;
+          break;
+        }
+      }
+      if (containsPoint) continue;
+      triangles.push([a, b, c]);
+      indices.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break;
+  }
+  if (indices.length === 3) triangles.push([points[indices[0]], points[indices[1]], points[indices[2]]]);
+  return triangles;
+}
+
+export function solidPolygonsIntersect(a: Pt[], b: Pt[]): boolean {
+  if (isConvexPolygon(a) && isConvexPolygon(b)) return polygonsIntersect(a, b);
+  const aTriangles = polygonTriangles(a);
+  const bTriangles = polygonTriangles(b);
+  return aTriangles.some(aTriangle => bTriangles.some(bTriangle => polygonsIntersect(aTriangle, bTriangle)));
 }
 
 export function polyBounds(points: Pt[]) {

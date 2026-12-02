@@ -38,6 +38,15 @@ function routePoint(value: unknown): Pt & { z?: number } {
   };
 }
 
+function mapPoly(value: unknown): Array<{ x: number; y: number }> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const points = value
+    .map(point => object(point))
+    .filter(point => Number.isFinite(point.x) && Number.isFinite(point.y))
+    .map(point => ({ x: Number(point.x), y: Number(point.y) }));
+  return points.length >= 3 ? points : undefined;
+}
+
 function extras(source: Dict, recognized: string[]): Record<string, unknown> | undefined {
   const retained = Object.fromEntries(Object.entries(source).filter(([key]) => !recognized.includes(key)));
   const existing = object(source.extra);
@@ -102,7 +111,8 @@ function mapItem(value: unknown, index: number): Item {
     insetId: typeof (source.insetId ?? source.inset) === 'string' ? String(source.insetId ?? source.inset) : undefined,
     locked: typeof source.locked === 'boolean' ? source.locked : undefined,
     module: Object.keys(object(source.m)).length ? object(source.m) : undefined,
-    extra: extras(source, ['id', 'kind', 'x', 'y', 'w', 'h', 'rot', 'z0', 'z1', 'ih', 'label', 'watt', 'color', 'col', 'hostId', 'host', 'insetId', 'inset', 'locked', 'm', 'extra']),
+    poly: mapPoly(source.poly),
+    extra: extras(source, ['id', 'kind', 'x', 'y', 'w', 'h', 'rot', 'z0', 'z1', 'ih', 'label', 'watt', 'color', 'col', 'hostId', 'host', 'insetId', 'inset', 'locked', 'm', 'poly', 'extra']),
   };
 }
 

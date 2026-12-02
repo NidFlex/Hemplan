@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCabinetParts, normalizeCabinetModule } from '../domain/cabinet';
 import { shade } from '../domain/color';
 import { buildItemParts } from '../domain/item-models';
-import { buildRooms, wallFrame } from '../domain/geometry';
+import { buildRooms, itemPolygon, wallFrame } from '../domain/geometry';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { projectPoint3D, type Camera3D } from '../domain/isometric';
 import { findTrunkTap } from '../domain/trunks';
@@ -168,6 +168,7 @@ function segmentPolygon(wall: Floor['walls'][number], start: number, end: number
 function itemColor(kind: string) {
   if (['fridge', 'washer', 'dw', 'oven', 'boiler', 'mw'].includes(kind)) return colors.appliance;
   if (['sink', 'basin', 'wc', 'tub', 'shower'].includes(kind)) return '#56aebe';
+  if (kind === 'solid') return '#9b6bff';
   return colors.furniture;
 }
 
@@ -531,8 +532,12 @@ export default function Plan3D({
           }
           const baseColor = item.color ?? itemColor(item.kind);
           const top = Math.max(item.z0 + 0.03, item.z1);
-          for (const part of buildItemParts(item, baseColor)) {
-            addFace(rotateCabinetPart(item, part), part.z0, part.z1, part.color, part.bias);
+          if (item.kind === 'solid' && item.poly && item.poly.length >= 3) {
+            addFace(itemPolygon(item), item.z0, top, baseColor);
+          } else {
+            for (const part of buildItemParts(item, baseColor)) {
+              addFace(rotateCabinetPart(item, part), part.z0, part.z1, part.color, part.bias);
+            }
           }
           const center = project({ x: item.x + item.w / 2, y: item.y + item.h / 2, z: top });
           hits.push({

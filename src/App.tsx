@@ -456,7 +456,8 @@ export default function App() {
                         <button className={tool === 'select' ? 'active' : ''} type="button" onClick={() => setTool('select')}>Выбор</button>
                         <button className={tool === 'wall' ? 'active' : ''} type="button" onClick={() => setTool('wall')}>Стена</button>
                         <button className={tool === 'room' ? 'active' : ''} type="button" onClick={() => setTool('room')}>Комната</button>
-                        <button className={tool === 'contour' ? 'active' : ''} type="button" onClick={() => setTool('contour')}>Контур</button>
+                        <button className={tool === 'poly' ? 'active' : ''} type="button" onClick={() => setTool('poly')}>Контур</button>
+                        <button className={tool === 'contour' ? 'active' : ''} type="button" onClick={() => setTool('contour')}>Цепь стен</button>
                         <button className={tool === 'measure' ? 'active' : ''} type="button" onClick={() => setTool('measure')}>Рулетка</button>
                         <button className={tool === 'delete' ? 'active' : ''} type="button" onClick={() => setTool('delete')}>Снос</button>
                         <button className={tool === 'route' ? 'active' : ''} type="button" onClick={() => setTool('route')}>Трассы</button>
@@ -497,8 +498,10 @@ export default function App() {
                             ? 'Правка трасс и магистралей ЭМ · ВК · ОВ'
                             : tool === 'room'
                               ? 'Кликайте точки контура комнаты · Enter — завершить'
-                              : tool === 'contour'
-                                ? 'Кликайте точки контура · Enter — завершить'
+                              : tool === 'poly'
+                                ? 'Кликайте точки своего контура · Enter — замкнуть призму · Esc — отмена'
+                                : tool === 'contour'
+                                  ? 'Кликайте точки цепи стен · Enter — завершить'
                                 : tool === 'measure'
                                   ? 'Кликните начальную и конечную точку для измерения'
                                   : tool === 'delete'

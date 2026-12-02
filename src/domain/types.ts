@@ -43,6 +43,7 @@ export type Item = {
   insetId?: string;
   locked?: boolean;
   module?: Record<string, unknown>;
+  poly?: Pt[];
   extra?: Record<string, unknown>;
 };
 
