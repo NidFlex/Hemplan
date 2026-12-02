@@ -5,22 +5,13 @@ import {
   cabinetTotalHeight,
   type CabinetModule,
 } from '../domain/cabinet';
+import { shade } from '../domain/color';
 
 type Props = { module: CabinetModule };
 type Camera = { rot: number; tilt: number; zoom: number };
 type Projected = { x: number; y: number; depth: number };
 type Face = { points: Projected[]; depth: number; fill: string; stroke: string };
 type Gesture = { x: number; y: number; camera: Camera };
-
-function shade(color: string, factor: number) {
-  const match = /^#([0-9a-f]{6})$/i.exec(color);
-  if (!match) return color;
-  const value = Number.parseInt(match[1], 16);
-  const red = Math.min(255, Math.round(((value >> 16) & 255) * factor));
-  const green = Math.min(255, Math.round(((value >> 8) & 255) * factor));
-  const blue = Math.min(255, Math.round((value & 255) * factor));
-  return `rgb(${red} ${green} ${blue})`;
-}
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCabinetParts, normalizeCabinetModule } from '../domain/cabinet';
+import { shade } from '../domain/color';
+import { buildItemParts } from '../domain/item-models';
 import { buildRooms, wallFrame } from '../domain/geometry';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { projectPoint3D, type Camera3D } from '../domain/isometric';
@@ -167,16 +169,6 @@ function itemColor(kind: string) {
   if (['fridge', 'washer', 'dw', 'oven', 'boiler', 'mw'].includes(kind)) return colors.appliance;
   if (['sink', 'basin', 'wc', 'tub', 'shower'].includes(kind)) return '#56aebe';
   return colors.furniture;
-}
-
-function shade(color: string, factor: number) {
-  const match = /^#([0-9a-f]{6})$/i.exec(color);
-  if (!match) return color;
-  const value = Number.parseInt(match[1], 16);
-  const red = Math.min(255, Math.round(((value >> 16) & 255) * factor));
-  const green = Math.min(255, Math.round(((value >> 8) & 255) * factor));
-  const blue = Math.min(255, Math.round((value & 255) * factor));
-  return `rgb(${red} ${green} ${blue})`;
 }
 
 function isSelected(selected: Selection, kind: NonNullable<Selection>['kind'], id: string) {
@@ -537,9 +529,11 @@ export default function Plan3D({
               continue;
             }
           }
-          const polygon = rotateCorners(item);
-          const top = Math.max(item.z0 + 0.04, item.z1);
-          addFace(polygon, item.z0, top, item.color ?? itemColor(item.kind));
+          const baseColor = item.color ?? itemColor(item.kind);
+          const top = Math.max(item.z0 + 0.03, item.z1);
+          for (const part of buildItemParts(item, baseColor)) {
+            addFace(rotateCabinetPart(item, part), part.z0, part.z1, part.color, part.bias);
+          }
           const center = project({ x: item.x + item.w / 2, y: item.y + item.h / 2, z: top });
           hits.push({
             x: center.x,
