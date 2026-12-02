@@ -180,6 +180,14 @@
 .help-modal footer { padding: 10px 16px; border-top: 1px solid #2b3a5c; display: flex; justify-content: flex-end; }
 .help-modal footer .primary { padding: 7px 14px; background: #1d3a2f; border: 1px solid #57e6bf; border-radius: 7px; color: #57e6bf; font-size: 11px; cursor: pointer; }
 .plan-canvas-wrap { position: relative; }
+.plan-legend { position: absolute; left: 10px; bottom: 10px; z-index: 4; padding: 6px 8px; background: #0c1420e6; border: 1px solid #293749; border-radius: 8px; backdrop-filter: blur(4px); }
+.plan-legend > button { padding: 2px 4px; background: none; border: none; color: #9aa8bb; font: 9px 'DM Mono', monospace; letter-spacing: .06em; cursor: pointer; }
+.plan-legend > button:hover { color: #57e6bf; }
+.plan-legend ul { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin-top: 5px; }
+.plan-legend.collapsed ul { display: none; }
+.plan-legend li { display: flex; align-items: center; gap: 6px; color: #c6d2e2; font-size: 9px; white-space: nowrap; }
+.plan-legend li i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+@media (max-width: 900px) { .plan-legend ul { grid-template-columns: 1fr; } }
 .plan-context-menu { position: absolute; z-index: 6; width: 192px; display: grid; gap: 6px; padding: 8px; background: #0c1420f2; border: 1px solid #293749; border-radius: 8px; box-shadow: 0 8px 24px #0009; }
 .plan-context-menu > strong { font-size: 10px; color: #d3deeb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-context-sizes { display: flex; gap: 6px; }

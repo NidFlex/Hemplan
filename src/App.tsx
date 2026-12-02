@@ -591,6 +591,8 @@ export default function App() {
                         onSaveToLibrary={saveSelectedItemToLibrary}
                         onEditObject={item => openConstructor(item)}
                         showHeatmap={showHeatmap}
+                        showLegend={Boolean(project.settings['plan.legend'] ?? true)}
+                        onToggleLegend={() => updateSetting('plan.legend', !(project.settings['plan.legend'] ?? true))}
                         flowEnabled={Boolean(project.settings['scene3d.flow'] ?? true)}
                         flowSpeed={Number(project.settings['scene3d.flowSpeed'] ?? 1)}
                         placementOptions={placementOptions}

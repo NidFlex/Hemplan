@@ -67,6 +67,8 @@ type Props = {
   onSaveToLibrary: (item: Item) => void;
   onEditObject: (item: Item) => void;
   showHeatmap?: boolean;
+  showLegend?: boolean;
+  onToggleLegend?: () => void;
   flowEnabled?: boolean;
   flowSpeed?: number;
   placementOptions?: Partial<PlacementOptions>;
@@ -248,6 +250,18 @@ function waterSymbol(node: WaterNode) {
   );
 }
 
+const legendSystems: Array<[string, string]> = [
+  ['#5d8fff', 'Розетки 220 В'],
+  ['#ffca64', 'Освещение'],
+  ['#ff9e3d', 'Силовые 380 В'],
+  ['#20e3d6', 'Слаботочка'],
+  ['#56c9d8', 'Вода ХВ/ГВ'],
+  ['#8793a4', 'Канализация'],
+  ['#a4d17c', 'Вентиляция'],
+  ['#d7854c', 'Магистрали'],
+  ['#ff3d8a', 'Конфликт / нет питания'],
+];
+
 function ventSymbol(node: VentNode) {
   const { x, y } = node;
   const color = colors.vent;
@@ -284,6 +298,8 @@ export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet, gridStep,
   onSelect, onChange, onCancelPlacement, onSaveToLibrary, onEditObject, onPrintSheet,
   showHeatmap = false,
+  showLegend = true,
+  onToggleLegend,
   flowEnabled = true,
   flowSpeed = 1,
   placementOptions = {},
@@ -1713,6 +1729,23 @@ export default function Plan2D({
             onEditObject={onEditObject}
           />
         )}
+        <div className={`plan-legend${showLegend ? '' : ' collapsed'}`}>
+          <button
+            type="button"
+            onClick={onToggleLegend}
+            title={showLegend ? 'Свернуть легенду систем' : 'Показать легенду систем'}
+            aria-expanded={showLegend}
+          >
+            Легенда {showLegend ? '▾' : '▸'}
+          </button>
+          {showLegend && (
+            <ul>
+              {legendSystems.map(([color, label]) => (
+                <li key={label}><i style={{ background: color }} />{label}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="plan-footer">
