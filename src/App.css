@@ -284,6 +284,20 @@
 }
 .help-modal footer .primary { padding: 7px 14px; background: #1d3a2f; border: 1px solid #57e6bf; border-radius: 7px; color: #57e6bf; font-size: 11px; cursor: pointer; }
 .plan-canvas-wrap { position: relative; }
+.wall-measure-readout {
+  position: absolute;
+  z-index: 6;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  padding: 8px 10px;
+  border: 1px solid #57e6bf66;
+  border-radius: 8px;
+  background: #0b121eef;
+  color: #d8e6f4;
+  font: 10px/1.5 'DM Mono', monospace;
+  pointer-events: none;
+}
 .plan-empty-hint {
   position: absolute;
   left: 50%;

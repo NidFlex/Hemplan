@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRooms, clampOpeningOffset, distToSegment, isConvexPolygon, itemPolygon, openingSwing, polygonTriangles, polygonsIntersect, projectPointToWall, rectPolygon, snapPointToWallNetwork, solidPolygonsIntersect, wallFrame, wallFrameAt, wallPointAt, wallRenderGeometry } from './geometry';
+import { buildRooms, clampOpeningOffset, distToSegment, isConvexPolygon, itemPolygon, openingSwing, polygonTriangles, polygonsIntersect, projectPointToWall, rectPolygon, snapPointToWallNetwork, solidPolygonsIntersect, translateWall, wallFrame, wallFrameAt, wallPointAt, wallRenderGeometry } from './geometry';
 import type { Floor, Wall } from './types';
 
 const wall = (id: string, ax: number, ay: number, bx: number, by: number, thickness = 0.12): Wall => ({
@@ -30,6 +30,23 @@ describe('geometry primitives', () => {
     expect(snapPointToWallNetwork({ x: 2.03, y: 0.02 }, [horizontal], 0.05)).toEqual({ x: 2.03, y: 0 });
     expect(snapPointToWallNetwork({ x: 4.02, y: 0.01 }, [horizontal], 0.05)).toEqual({ x: 4, y: 0 });
     expect(snapPointToWallNetwork({ x: 4.2, y: 0.2 }, [horizontal], 0.05)).toBeNull();
+  });
+
+  it('translates straight and curved walls without changing their shape or mutating the source', () => {
+    const straight = wall('straight', 1, 2, 4, 2);
+    const movedStraight = translateWall(straight, { x: 0.25, y: -0.1 });
+    expect(movedStraight.a).toEqual({ x: 1.25, y: 1.9 });
+    expect(movedStraight.b).toEqual({ x: 4.25, y: 1.9 });
+    expect(straight.a).toEqual({ x: 1, y: 2 });
+    expect(wallFrame(movedStraight).length).toBeCloseTo(wallFrame(straight).length);
+
+    const curved: Wall = {
+      ...wall('curved', 0, 0, 4, 0),
+      arcMid: { x: 2, y: 1 },
+    };
+    const movedCurved = translateWall(curved, { x: -0.3, y: 0.4 });
+    expect(movedCurved.arcMid).toEqual({ x: 1.7, y: 1.4 });
+    expect(wallFrame(movedCurved).length).toBeCloseTo(wallFrame(curved).length);
   });
 
   it('keeps connected corners square and clips wall outlines to the joined footprint', () => {

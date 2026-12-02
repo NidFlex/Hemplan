@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
-import { buildRooms, clampOpeningOffset, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
+import { buildRooms, clampOpeningOffset, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, translateWall, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
 import { shade } from '../domain/color';
 import { itemSymbol } from './ItemGlyph';
 import ObjectPopup from './ObjectPopup';
@@ -40,6 +40,7 @@ export type Selection =
   | null;
 type Gesture =
   | { kind: 'pan'; x: number; y: number; centerX: number; centerY: number }
+  | { kind: 'move-wall'; id: string; start: Pt; origin: Wall }
   | { kind: 'move-item'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-opening'; id: string; grabOffset: number }
   | { kind: 'resize-item'; id: string; corner: number; start: Pt; origin: { x: number; y: number; w: number; h: number; rot: number } }
@@ -53,6 +54,15 @@ type Gesture =
   | { kind: 'draw-room'; points: Pt[] }
   | { kind: 'draw-contour'; points: Pt[] }
   | { kind: 'measure'; start: Pt; end: Pt };
+
+type WallMovementPreview = {
+  start: Pt;
+  end: Pt;
+  dx: number;
+  dy: number;
+  length: number;
+  committed: boolean;
+};
 
 type Props = {
   floor: Floor;
@@ -107,6 +117,14 @@ const colors = {
 function snap(value: number, grid = 0.05) {
   if (grid <= 0) return value;
   return Math.round(value / grid) * grid;
+}
+
+function formatSignedMetres(value: number) {
+  return `${value > 0 ? '+' : ''}${value.toFixed(2)} м`;
+}
+
+function wallCenter(wall: Wall): Pt {
+  return wallFrameAt(wall, wallFrame(wall).length / 2).point;
 }
 function polygonPoints(points: Pt[]) {
   return points.map(point => `${point.x},${point.y}`).join(' ');
@@ -359,6 +377,7 @@ export default function Plan2D({
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
   const [drawingPreview, setDrawingPreview] = useState<{ start: Pt; end: Pt } | null>(null);
+  const [wallMovementPreview, setWallMovementPreview] = useState<WallMovementPreview | null>(null);
   const [drawingPointer, setDrawingPointer] = useState<Pt | null>(null);
   const [roomPreview, setRoomPreview] = useState<Pt[] | null>(null);
   const [contourPreview, setContourPreview] = useState<Pt[] | null>(null);
@@ -726,6 +745,7 @@ export default function Plan2D({
     if (event.button === 2) return;
     const svg = svgRef.current;
     if (!svg) return;
+    setWallMovementPreview(null);
     event.currentTarget.focus({ preventScroll: true });
     svg.setPointerCapture(event.pointerId);
     setInteracting(true);
@@ -966,6 +986,20 @@ export default function Plan2D({
         setPlacementMessage('');
         gestureRef.current = { kind: 'move-item', id, start: point, origin: { x: item.x, y: item.y } };
       }
+    } else if (kind === 'wall') {
+      const wall = floor.walls.find(candidate => candidate.id === id);
+      if (wall) {
+        const center = wallCenter(wall);
+        gestureRef.current = { kind: 'move-wall', id, start: point, origin: wall };
+        setWallMovementPreview({
+          start: center,
+          end: center,
+          dx: 0,
+          dy: 0,
+          length: wallFrame(wall).length,
+          committed: false,
+        });
+      }
     } else if (kind === 'opening') {
       const opening = floor.openings.find(candidate => candidate.id === id);
       const wall = opening && floor.walls.find(candidate => candidate.id === opening.wallId);
@@ -1031,6 +1065,24 @@ export default function Plan2D({
     const svg = svgRef.current;
     if (!svg) return;
     const point = getWorldPoint(svg, event.clientX, event.clientY);
+    if (gesture.kind === 'move-wall') {
+      const dx = snap(point.x - gesture.start.x, gridStep);
+      const dy = snap(point.y - gesture.start.y, gridStep);
+      const moved = translateWall(gesture.origin, { x: dx, y: dy });
+      onChange(current => ({
+        ...current,
+        walls: current.walls.map(wall => wall.id === gesture.id ? moved : wall),
+      }), { skipHistory: true });
+      setWallMovementPreview({
+        start: wallCenter(gesture.origin),
+        end: wallCenter(moved),
+        dx,
+        dy,
+        length: wallFrame(gesture.origin).length,
+        committed: false,
+      });
+      return;
+    }
     if (gesture.kind === 'draw-wall') {
       const dx = point.x - gesture.start.x;
       const dy = point.y - gesture.start.y;
@@ -1186,6 +1238,35 @@ export default function Plan2D({
     setDrawingPreview(null);
     setMeasurePreview(null);
     if (!gesture) return;
+    if (gesture.kind === 'move-wall') {
+      const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
+      const dx = snap(point.x - gesture.start.x, gridStep);
+      const dy = snap(point.y - gesture.start.y, gridStep);
+      const moved = translateWall(gesture.origin, { x: dx, y: dy });
+      const currentWall = floor.walls.find(wall => wall.id === gesture.id);
+      const isAtOrigin = currentWall &&
+        currentWall.a.x === gesture.origin.a.x && currentWall.a.y === gesture.origin.a.y &&
+        currentWall.b.x === gesture.origin.b.x && currentWall.b.y === gesture.origin.b.y &&
+        currentWall.arcMid?.x === gesture.origin.arcMid?.x &&
+        currentWall.arcMid?.y === gesture.origin.arcMid?.y;
+      if (dx === 0 && dy === 0 && isAtOrigin) {
+        setWallMovementPreview(null);
+        return;
+      }
+      onChange(current => ({
+        ...current,
+        walls: current.walls.map(wall => wall.id === gesture.id ? moved : wall),
+      }));
+      setWallMovementPreview(dx === 0 && dy === 0 ? null : {
+          start: wallCenter(gesture.origin),
+          end: wallCenter(moved),
+          dx,
+          dy,
+          length: wallFrame(gesture.origin).length,
+          committed: true,
+        });
+      return;
+    }
     if (gesture.kind === 'move-opening') {
       const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
       const opening = floor.openings.find(candidate => candidate.id === gesture.id);
@@ -1500,6 +1581,12 @@ export default function Plan2D({
     left: Math.max(8, Math.min(((menuCenter.x - view.x) / view.w) * svgRect.width + 16, svgRect.width - 250)),
     top: Math.max(8, Math.min(((menuCenter.y - view.y) / view.h) * svgRect.height - 10, svgRect.height - 330)),
   } : null;
+  const wallDrawingMetrics = drawingPreview ? {
+    dx: drawingPreview.end.x - drawingPreview.start.x,
+    dy: drawingPreview.end.y - drawingPreview.start.y,
+    length: Math.hypot(drawingPreview.end.x - drawingPreview.start.x, drawingPreview.end.y - drawingPreview.start.y),
+    angle: (Math.atan2(drawingPreview.end.y - drawingPreview.start.y, drawingPreview.end.x - drawingPreview.start.x) * 180 / Math.PI + 360) % 360,
+  } : null;
 
   return (
     <div className="plan-editor">
@@ -1516,6 +1603,21 @@ export default function Plan2D({
       </div>
 
       <div className="plan-canvas-wrap" data-tour="plan">
+      {wallDrawingMetrics && (
+        <div className="wall-measure-readout" role="status" aria-live="polite">
+          Новая стена · длина {wallDrawingMetrics.length.toFixed(2)} м ·
+          {' '}ΔX {formatSignedMetres(wallDrawingMetrics.dx)} · ΔY {formatSignedMetres(wallDrawingMetrics.dy)} ·
+          {' '}угол {wallDrawingMetrics.angle.toFixed(0)}° · толщина 0.12 м
+        </div>
+      )}
+      {!wallDrawingMetrics && wallMovementPreview && (
+        <div className="wall-measure-readout" role="status" aria-live="polite">
+          {wallMovementPreview.committed ? 'Стена перемещена' : 'Перемещение стены'} ·
+          {' '}ΔX {formatSignedMetres(wallMovementPreview.dx)} · ΔY {formatSignedMetres(wallMovementPreview.dy)} ·
+          {' '}смещение {Math.hypot(wallMovementPreview.dx, wallMovementPreview.dy).toFixed(2)} м ·
+          {' '}длина {wallMovementPreview.length.toFixed(2)} м
+        </div>
+      )}
       <svg
         ref={svgRef}
         className={`plan-canvas ${tool === 'wall' ? 'drawing-wall' : ''}${tool === 'place' ? ' placing-object' : ''}`}
@@ -1528,6 +1630,7 @@ export default function Plan2D({
           if (pointersRef.current.size < 2) pinchRef.current = null;
           gestureRef.current = null;
           setInteracting(false);
+          setWallMovementPreview(null);
           setDrawingPreview(null);
           setRoomPreview(null);
           setContourPreview(null);
@@ -1711,7 +1814,7 @@ export default function Plan2D({
         })()}
 
         {(legendVisibility.walls ? wallRenderings : []).map(({ wall, polygon }) => (
-          <g key={`wall-fill-${wall.id}`} data-kind="wall" data-id={wall.id}>
+          <g key={`wall-fill-${wall.id}`} data-kind="wall" data-id={wall.id} style={{ cursor: 'grab' }}>
             <polygon
               points={polygonPoints(polygon)}
               fill={wallColor(wall)}
@@ -1722,7 +1825,7 @@ export default function Plan2D({
         {(legendVisibility.walls ? wallRenderings : []).map(({ wall, outlinePath }) => {
           const isSelected = selected?.kind === 'wall' && selected.id === wall.id;
           return (
-            <g key={`wall-outline-${wall.id}`} data-kind="wall" data-id={wall.id}>
+            <g key={`wall-outline-${wall.id}`} data-kind="wall" data-id={wall.id} style={{ cursor: 'grab' }}>
               <path
                 d={outlinePath}
                 fill="none"
@@ -1751,6 +1854,21 @@ export default function Plan2D({
             </g>
           );
         })()}
+        {wallMovementPreview && (
+          <g pointerEvents="none">
+            <line
+              x1={wallMovementPreview.start.x}
+              y1={wallMovementPreview.start.y}
+              x2={wallMovementPreview.end.x}
+              y2={wallMovementPreview.end.y}
+              stroke={colors.itemSelected}
+              strokeWidth="0.025"
+              strokeDasharray=".12 .08"
+            />
+            <circle cx={wallMovementPreview.start.x} cy={wallMovementPreview.start.y} r="0.055" fill={colors.itemSelected} />
+            <circle cx={wallMovementPreview.end.x} cy={wallMovementPreview.end.y} r="0.055" fill={colors.itemSelected} />
+          </g>
+        )}
 
         {tool === 'arc' && arcPreview?.length ? (() => {
           const points = drawingPointer ? [...arcPreview, drawingPointer] : arcPreview;
@@ -2246,7 +2364,7 @@ export default function Plan2D({
             <strong>План пуст — с чего начать?</strong>
             <ol>
               <li><b>Мастер проекта</b>: шаблон, габариты, названия помещений и инженерия по шагам.</li>
-              <li>Или начертите контур сами: <b>Стена</b> показывает длину и угол во время перетаскивания; <b>Комната</b> строится по вершинам с привязкой и живыми размерами, замыкается кликом по первой точке.</li>
+              <li>Или начертите контур сами: <b>Стена</b> показывает длину, смещения и угол при рисовании; готовую стену можно перетащить в режиме выбора, сохраняя её форму. <b>Комната</b> строится по вершинам с привязкой и живыми размерами, замыкается кликом по первой точке.</li>
               <li>Затем <b>Каталог</b>: мебель и инженерные точки с призраком размещения; проводку соберёт «Авторазводка».</li>
             </ol>
             <div className="plan-empty-actions">

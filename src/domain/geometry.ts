@@ -76,6 +76,16 @@ export function wallFrame(wall: Wall) {
   return wallFrameAt(wall, 0);
 }
 
+export function translateWall(wall: Wall, offset: Pt): Wall {
+  const translate = (point: Pt): Pt => ({ x: point.x + offset.x, y: point.y + offset.y });
+  return {
+    ...wall,
+    a: translate(wall.a),
+    b: translate(wall.b),
+    arcMid: wall.arcMid ? translate(wall.arcMid) : undefined,
+  };
+}
+
 export function wallPointAt(wall: Wall, distance: number): Pt {
   return wallFrameAt(wall, distance).point;
 }
