@@ -188,15 +188,7 @@ export function createPrintSheetData(
   };
 }
 
-export function printSheetLegend(system: PrintSystem): string[] {
-  const rows = [
-    'Стены и проёмы · мебель',
-    system === 'elec' ? 'Электрические линии и точки' : 'Электрические линии скрыты',
-    system === 'water' ? 'Водоснабжение и канализация' : 'Водоснабжение и канализация скрыты',
-    system === 'vent' ? 'Вентиляционные каналы и шахты' : 'Вентиляция и шахты скрыты',
-  ];
-  return rows;
-}
+export { printSheetLegend, type LegendEntry } from './legend';
 
 export function printablePlanSvg(svg: SVGSVGElement, system: PrintSystem): string {
   const clone = svg.cloneNode(true) as SVGSVGElement;

@@ -1,3 +1,5 @@
+import { systemLegend } from '../domain/legend';
+
 type Props = { onClose: () => void };
 
 const hotkeys: Array<[string, string]> = [
@@ -13,18 +15,6 @@ const hotkeys: Array<[string, string]> = [
   ['Колесо / пинч', 'Масштаб'],
   ['Тяга по пустому месту', 'Панорама (мышь и палец)'],
   ['☰', 'Меню проекта на узких экранах'],
-];
-
-const legend: Array<[string, string]> = [
-  ['#5d8fff', 'Розетки 220 В'],
-  ['#ffca64', 'Освещение'],
-  ['#ff9e3d', 'Силовые 380 В'],
-  ['#20e3d6', 'Слаботочка: интернет / ТВ'],
-  ['#56c9d8', 'Водоснабжение ХВ/ГВ'],
-  ['#8793a4', 'Канализация'],
-  ['#a4d17c', 'Вентиляция'],
-  ['#d7854c', 'Магистрали (пучки кабелей)'],
-  ['#ff3d8a', 'Конфликты и «нет питания»'],
 ];
 
 export default function HelpOverlay({ onClose }: Props) {
@@ -73,8 +63,8 @@ export default function HelpOverlay({ onClose }: Props) {
           <section>
             <h3>4 · Цвета систем</h3>
             <ul className="help-legend">
-              {legend.map(([color, label]) => (
-                <li key={label}><i style={{ background: color }} />{label}</li>
+              {systemLegend.map(entry => (
+                <li key={entry.label}><i style={{ background: entry.color }} />{entry.label}</li>
               ))}
             </ul>
           </section>

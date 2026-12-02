@@ -141,8 +141,8 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
               </table>
               <h2>Условные обозначения</h2>
               <ul className="sheet-legend">
-                {printSheetLegend(data.system).map((label, index) => (
-                  <li key={label}><i className={`legend-mark legend-mark-${index}`} />{label}</li>
+                {printSheetLegend(data.system).map(entry => (
+                  <li key={entry.label}><i className="legend-mark" style={{ borderTopColor: entry.color }} />{entry.label}</li>
                 ))}
               </ul>
             </aside>
