@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveItemMove } from './placement';
+import { findClashes, resolveItemMove } from './placement';
 import type { Floor, Item, Wall } from './types';
 
 const wall: Wall = {
@@ -51,5 +51,29 @@ describe('placement physics', () => {
     const result = resolveItemMove(floor([], [counter, coffee]), coffee, { x: 2.3, y: 2.1 }, { magnet: false });
 
     expect(result).toMatchObject({ ok: true, surfaceId: 'counter' });
+  });
+});
+
+describe('clash inventory for plan highlighting', () => {
+  it('reports overlapping same-level items once and skips hosts, flat items, and vertical separation', () => {
+    const sofa = item('sofa');
+    const overlap = item('overlap', { x: 1.5 });
+    const raised = item('raised', { x: 1.5, z0: 1.2, z1: 1.6 });
+    const rug = item('rug', { kind: 'rug', x: 1.5, z0: 0, z1: 0.02 });
+    const counter = item('counter', { kind: 'counter', x: 3, w: 1.2, z1: 0.86 });
+    const coffee = item('coffee', { kind: 'coffee', x: 3.2, w: 0.3, h: 0.3, z0: 0.86, z1: 1.2, hostId: 'counter' });
+
+    const clashes = findClashes(floor([], [sofa, overlap, raised, rug, counter, coffee]));
+
+    expect(clashes).toEqual([{ aId: 'sofa', bId: 'overlap', kind: 'item' }]);
+  });
+
+  it('reports wall intersections but exempts wall-mounted kinds', () => {
+    const sofa = item('sofa', { x: -0.3, y: 1 });
+    const hood = item('hood', { kind: 'hood', x: -0.3, y: 2 });
+
+    const clashes = findClashes(floor([wall], [sofa, hood]));
+
+    expect(clashes).toEqual([{ aId: 'sofa', kind: 'wall' }]);
   });
 });

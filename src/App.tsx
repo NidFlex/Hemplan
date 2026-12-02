@@ -169,6 +169,14 @@ export default function App() {
     [floorWalls, floorOpenings, roomNames],
   );
 
+  const placementOptions = useMemo(() => ({
+    magnet: Boolean(projectSettings?.['physics.wallMagnet'] ?? true),
+    alignToWall: Boolean(projectSettings?.['physics.wallsSolid'] ?? true),
+    magnetDistance: Number(projectSettings?.['physics.magnetThreshold'] ?? 0.08),
+    wallGap: Number(projectSettings?.['physics.wallGap'] ?? 0.02),
+  }), [projectSettings]);
+  const highlightClashes = Boolean(projectSettings?.['physics.itemCollision'] ?? true);
+
   const electricalReport = useMemo((): { calculation: ElectricalCalculation | null; error: string | null } => {
     if (!floor || !projectCircuits || !projectSettings) return { calculation: null, error: null };
     try {
@@ -531,6 +539,8 @@ export default function App() {
                         showHeatmap={showHeatmap}
                         flowEnabled={Boolean(project.settings['scene3d.flow'] ?? true)}
                         flowSpeed={Number(project.settings['scene3d.flowSpeed'] ?? 1)}
+                        placementOptions={placementOptions}
+                        highlightClashes={highlightClashes}
                       />
                       <ControlPanel
                         floor={floor}

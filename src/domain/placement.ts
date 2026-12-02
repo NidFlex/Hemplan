@@ -110,6 +110,27 @@ function findSurface(floor: Pick<Floor, 'items'>, item: Item, x: number, y: numb
     .sort((a, b) => b.z1 - a.z1)[0]?.id;
 }
 
+export type Clash = { aId: string; bId?: string; kind: 'wall' | 'item' };
+
+export function findClashes(floor: Pick<Floor, 'walls' | 'items'>): Clash[] {
+  const out: Clash[] = [];
+  const solid = floor.items.filter(item => !flatKinds.has(item.kind));
+  for (let i = 0; i < solid.length; i++) {
+    const a = solid[i];
+    const polygon = rectPolygon(a);
+    if (!wallMountedKinds.has(a.kind) && floor.walls.some(wall => polygonsIntersect(polygon, wallPolygon(wall)))) {
+      out.push({ aId: a.id, kind: 'wall' });
+    }
+    for (let j = i + 1; j < solid.length; j++) {
+      const b = solid[j];
+      if (a.hostId === b.id || b.hostId === a.id || (a.hostId && a.hostId === b.hostId)) continue;
+      if (a.z1 <= b.z0 + 0.005 || b.z1 <= a.z0 + 0.005) continue;
+      if (polygonsIntersect(polygon, rectPolygon(b))) out.push({ aId: a.id, bId: b.id, kind: 'item' });
+    }
+  }
+  return out;
+}
+
 export function resolveItemMove(
   floor: Pick<Floor, 'walls' | 'items'>,
   item: Item,

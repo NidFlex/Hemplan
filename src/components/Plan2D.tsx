@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
 import { buildRooms, openingCenter, rectPolygon, wallFrame, wallPolygon } from '../domain/geometry';
 import { calculateRoomHeatmap } from '../domain/heatmap';
-import { resolveItemMove } from '../domain/placement';
+import { findClashes, resolveItemMove, type PlacementOptions } from '../domain/placement';
 import { createOrthogonalRouter } from '../domain/routing';
 import { placeCatalogEntry, type CatalogEntry } from '../domain/catalog';
 import { areTrunksParallel, detachTrunkMember, findTrunkTap } from '../domain/trunks';
@@ -63,6 +63,8 @@ type Props = {
   showHeatmap?: boolean;
   flowEnabled?: boolean;
   flowSpeed?: number;
+  placementOptions?: Partial<PlacementOptions>;
+  highlightClashes?: boolean;
 };
 
 const colors = {
@@ -164,12 +166,120 @@ function markerColor(node: Node) {
   return colors.node;
 }
 
+function nodeSymbol(node: Node, color: string) {
+  const { x, y } = node;
+  if (node.kind === 'panel') {
+    return (
+      <>
+        <rect x={x - 0.14} y={y - 0.1} width="0.28" height="0.2" rx="0.03" fill={colors.route} stroke="#101825" strokeWidth="0.022" />
+        {[0, 1, 2, 3].map(index => (
+          <line key={index} x1={x - 0.1 + index * 0.055} y1={y - 0.06} x2={x - 0.1 + index * 0.055} y2={y + 0.06} stroke="#101825" strokeWidth="0.016" />
+        ))}
+      </>
+    );
+  }
+  if (node.kind === 'jbox') {
+    return (
+      <>
+        <rect x={x - 0.09} y={y - 0.09} width="0.18" height="0.18" rx="0.02" fill="#101825" stroke={color} strokeWidth="0.03" />
+        <path d={`M ${x - 0.055} ${y - 0.055} L ${x + 0.055} ${y + 0.055} M ${x + 0.055} ${y - 0.055} L ${x - 0.055} ${y + 0.055}`} stroke={color} strokeWidth="0.022" />
+      </>
+    );
+  }
+  if (['outlet', 'usb', 'smart', 'outlet380', 'power', 'ac_out'].includes(node.kind)) {
+    return (
+      <>
+        <circle cx={x} cy={y} r="0.078" fill="#101825" stroke={color} strokeWidth="0.026" />
+        <line x1={x - 0.026} y1={y - 0.04} x2={x - 0.026} y2={y + 0.008} stroke={color} strokeWidth="0.02" />
+        <line x1={x + 0.026} y1={y - 0.04} x2={x + 0.026} y2={y + 0.008} stroke={color} strokeWidth="0.02" />
+      </>
+    );
+  }
+  if (['switch', 'pass'].includes(node.kind)) {
+    return (
+      <>
+        <circle cx={x} cy={y} r="0.075" fill="#101825" stroke={color} strokeWidth="0.026" />
+        <line x1={x - 0.035} y1={y + 0.035} x2={x + 0.04} y2={y - 0.04} stroke={color} strokeWidth="0.024" />
+      </>
+    );
+  }
+  if (['light', 'spot', 'led', 'sensor'].includes(node.kind)) {
+    if (node.kind === 'led') return <circle cx={x} cy={y} r="0.07" fill="none" stroke={color} strokeWidth="0.03" strokeDasharray=".05 .04" />;
+    if (node.kind === 'spot') return <circle cx={x} cy={y} r="0.055" fill={color} />;
+    return (
+      <>
+        <circle cx={x} cy={y} r="0.095" fill="none" stroke={color} strokeWidth="0.026" />
+        <path d={`M ${x - 0.065} ${y - 0.065} l 0.13 0.13 M ${x + 0.065} ${y - 0.065} l -0.13 0.13`} stroke={color} strokeWidth="0.02" />
+      </>
+    );
+  }
+  return (
+    <>
+      <rect x={x - 0.065} y={y - 0.065} width="0.13" height="0.13" rx="0.02" fill="#101825" stroke={color} strokeWidth="0.024" />
+      <circle cx={x} cy={y} r="0.026" fill={color} />
+    </>
+  );
+}
+
+function waterSymbol(node: WaterNode) {
+  const { x, y } = node;
+  if (node.type === 'drain') {
+    return (
+      <>
+        <circle cx={x} cy={y} r="0.075" fill="#101825" stroke="#8793a4" strokeWidth="0.026" />
+        <path d={`M ${x - 0.04} ${y - 0.04} L ${x + 0.04} ${y + 0.04} M ${x + 0.04} ${y - 0.04} L ${x - 0.04} ${y + 0.04}`} stroke="#8793a4" strokeWidth="0.02" />
+      </>
+    );
+  }
+  return (
+    <>
+      <circle cx={x} cy={y} r="0.078" fill="#101825" stroke={colors.water} strokeWidth="0.026" />
+      {node.cold && <path d={`M ${x - 0.05} ${y + 0.01} a 0.05 0.05 0 0 1 0.05 -0.05`} fill="none" stroke={colors.water} strokeWidth="0.022" />}
+      {node.hot && <path d={`M ${x} ${y - 0.04} a 0.05 0.05 0 0 1 0.05 0.05`} fill="none" stroke="#e18a64" strokeWidth="0.022" />}
+    </>
+  );
+}
+
+function ventSymbol(node: VentNode) {
+  const { x, y } = node;
+  const color = colors.vent;
+  if (node.type === 'fan') {
+    return (
+      <>
+        <circle cx={x} cy={y} r="0.085" fill="#101825" stroke={color} strokeWidth="0.028" />
+        {[0, 1, 2, 3].map(index => {
+          const angle = index * Math.PI / 2;
+          return (
+            <path
+              key={index}
+              d={`M ${x} ${y} Q ${x + Math.cos(angle) * 0.07} ${y + Math.sin(angle) * 0.07} ${x + Math.cos(angle + 0.6) * 0.05} ${y + Math.sin(angle + 0.6) * 0.05}`}
+              fill={color}
+              fillOpacity=".7"
+            />
+          );
+        })}
+      </>
+    );
+  }
+  if (node.type === 'hood') {
+    return <path d={`M ${x - 0.1} ${y + 0.06} L ${x - 0.06} ${y - 0.07} L ${x + 0.06} ${y - 0.07} L ${x + 0.1} ${y + 0.06} Z`} fill="#101825" stroke={color} strokeWidth="0.026" />;
+  }
+  return (
+    <>
+      <circle cx={x} cy={y} r="0.075" fill="#101825" stroke={color} strokeWidth="0.026" />
+      <path d={`M ${x - 0.04} ${y} h 0.08 M ${x + 0.01} ${y - 0.03} l 0.03 0.03 l -0.03 0.03`} fill="none" stroke={color} strokeWidth="0.02" />
+    </>
+  );
+}
+
 export default function Plan2D({
   floor, tool, placement, circuits, selected, librarySaved, routeHeight, routeFillet, gridStep,
   onSelect, onChange, onCancelPlacement, onSaveToLibrary, onPrintSheet,
   showHeatmap = false,
   flowEnabled = true,
   flowSpeed = 1,
+  placementOptions = {},
+  highlightClashes = false,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
@@ -182,6 +292,38 @@ export default function Plan2D({
   const [trunkMemberSelectionState, setTrunkMemberSelectionState] = useState({ trunkId: '', memberId: '' });
   const [placementRotationState, setPlacementRotationState] = useState<{ entryId: string | null; degrees: number }>({ entryId: null, degrees: 0 });
   const placementRotation = placement?.id === placementRotationState.entryId ? placementRotationState.degrees : 0;
+  const [placePointer, setPlacePointer] = useState<Pt | null>(null);
+
+  const placementGhost = useMemo(() => {
+    if (tool !== 'place' || !placement || !placePointer) return null;
+    if (placement.kind === 'item') {
+      const candidate: Item = {
+        id: 'placement-ghost',
+        kind: placement.itemKind,
+        x: snap(placePointer.x - placement.width / 2, gridStep),
+        y: snap(placePointer.y - placement.depth / 2, gridStep),
+        w: placement.width,
+        h: placement.depth,
+        rot: placementRotation,
+        z0: placement.elevation,
+        z1: placement.elevation + placement.height,
+        label: placement.label,
+        watt: placement.watt,
+      };
+      const result = resolveItemMove(floor, candidate, { x: candidate.x, y: candidate.y }, placementOptions);
+      return {
+        kind: 'item' as const,
+        x: result.x, y: result.y, rot: result.rot, ok: result.ok,
+        w: placement.width, h: placement.depth, itemKind: placement.itemKind,
+      };
+    }
+    return { kind: 'point' as const, x: snap(placePointer.x, gridStep), y: snap(placePointer.y, gridStep), ok: true };
+  }, [tool, placement, placePointer, floor, gridStep, placementRotation, placementOptions]);
+
+  const clashIds = useMemo(() => {
+    if (!highlightClashes) return new Set<string>();
+    return new Set(findClashes(floor).flatMap(clash => clash.bId ? [clash.aId, clash.bId] : [clash.aId]));
+  }, [floor, highlightClashes]);
   const [camera, setCamera] = useState<{ x: number | null; y: number | null; zoom: number }>({ x: null, y: null, zoom: 1 });
 
   useEffect(() => {
@@ -478,6 +620,7 @@ export default function Plan2D({
         placement,
         { x: snap(point.x, gridStep), y: snap(point.y, gridStep) },
         placementRotation,
+        placementOptions,
       );
       if (result.error) {
         setPlacementMessage(result.error);
@@ -619,7 +762,13 @@ export default function Plan2D({
 
   function pointerMove(event: React.PointerEvent<SVGSVGElement>) {
     const gesture = gestureRef.current;
-    if (!gesture) return;
+    if (!gesture) {
+      if (tool === 'place' && placement) {
+        const svg = svgRef.current;
+        if (svg) setPlacePointer(getWorldPoint(svg, event.clientX, event.clientY));
+      }
+      return;
+    }
     if (gesture.kind === 'pan') {
       const rect = svgRef.current?.getBoundingClientRect();
       if (!rect) return;
@@ -672,7 +821,7 @@ export default function Plan2D({
     if (gesture.kind === 'move-item') {
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
-      const result = resolveItemMove(floor, item, { x, y });
+      const result = resolveItemMove(floor, item, { x, y }, placementOptions);
       setPlacementMessage(result.ok ? '' : 'Перемещение заблокировано: столкновение со стеной или предметом');
       if (result.ok) {
         const dx = result.x - item.x;
@@ -747,7 +896,7 @@ export default function Plan2D({
       const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
-      const result = resolveItemMove(floor, item, { x, y });
+      const result = resolveItemMove(floor, item, { x, y }, placementOptions);
       if (!result.ok) {
         setPlacementMessage('Перемещение заблокировано: столкновение со стеной или предметом');
         return;
@@ -955,6 +1104,7 @@ export default function Plan2D({
           setMeasurePreview(null);
         }}
         onBlur={() => { spaceRef.current = false; }}
+        onPointerLeave={() => setPlacePointer(null)}
         onContextMenu={event => event.preventDefault()}
         onKeyDown={event => {
           if (event.code === 'Space') { spaceRef.current = true; event.preventDefault(); }
@@ -1200,6 +1350,9 @@ export default function Plan2D({
                   ? <polygon points={cabinetPoints} fill={fill} fillOpacity=".82" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />
                   : <rect width={item.w} height={item.h} rx="0.035" fill={fill} fillOpacity=".72" stroke={isSelected ? colors.itemSelected : '#d7c09d'} strokeWidth={isSelected ? '0.035' : '0.014'} />}
                 {item.w > 0.7 && item.h > 0.35 && <text x={item.w / 2} y={item.h / 2} className="plan-item-label" textAnchor="middle" dominantBaseline="middle">{item.label}</text>}
+                {clashIds.has(item.id) && (
+                  <rect x="-0.02" y="-0.02" width={item.w + 0.04} height={item.h + 0.04} fill="#ff3d8a" fillOpacity=".16" stroke="#ff3d8a" strokeWidth="0.03" pointerEvents="none" />
+                )}
               </g>
             </g>
           );
@@ -1208,22 +1361,38 @@ export default function Plan2D({
         {floor.nodes.map(node => {
           const isSelected = selected?.kind === 'node' && selected.id === node.id;
           const color = markerColor(node);
+          const feed = node.feedId ? floor.nodes.find(candidate => candidate.id === node.feedId) : undefined;
           return (
             <g key={node.id} data-kind="node" data-id={node.id} data-system="elec">
-              {node.kind === 'panel' || node.kind === 'jbox'
-                ? <rect x={node.x - 0.09} y={node.y - 0.09} width="0.18" height="0.18" rx="0.025" fill="#101825" stroke={isSelected ? colors.itemSelected : color} strokeWidth="0.035" />
-                : <circle cx={node.x} cy={node.y} r="0.075" fill="#101825" stroke={isSelected ? colors.itemSelected : color} strokeWidth="0.03" />}
+              {nodeSymbol(node, color)}
+              {node.count > 1 && (
+                <>
+                  <circle cx={node.x + 0.105} cy={node.y - 0.105} r="0.062" fill={color} />
+                  <text x={node.x + 0.105} y={node.y - 0.077} fontSize="0.082" textAnchor="middle" fill="#0b121e" fontFamily="monospace" fontWeight="700" pointerEvents="none">{node.count}</text>
+                </>
+              )}
+              {feed?.kind === 'panel' && node.kind !== 'jbox' && <circle cx={node.x - 0.105} cy={node.y - 0.105} r="0.045" fill={colors.route} />}
+              {isSelected && <circle cx={node.x} cy={node.y} r="0.185" fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />}
               <circle cx={node.x} cy={node.y} r="0.14" fill="transparent" />
             </g>
           );
         })}
+        {floor.nodes
+          .filter(node => node.kind !== 'panel' && (!node.feedId || !floor.nodes.some(candidate => candidate.id === node.feedId)))
+          .map(node => (
+            <g key={`orphan-${node.id}`} pointerEvents="none">
+              <circle cx={node.x} cy={node.y} r="0.2" fill="none" stroke="#ff3d8a" strokeWidth="0.035" strokeDasharray=".07 .05" />
+              <text x={node.x} y={node.y - 0.26} fontSize="0.085" textAnchor="middle" fill="#ff3d8a" fontWeight="800" paintOrder="stroke" stroke="#0b121e" strokeWidth="0.035">нет питания</text>
+            </g>
+          ))}
 
         {floor.waterNodes.map((node: WaterNode) => {
           const isSelected = selected?.kind === 'water' && selected.id === node.id;
           return (
             <g key={node.id} data-kind="water" data-id={node.id} data-system="water">
-              <circle cx={node.x} cy={node.y} r="0.11" fill="#101825" stroke={isSelected ? colors.itemSelected : colors.water} strokeWidth="0.035" />
-              <text x={node.x} y={node.y + 0.035} textAnchor="middle" fill={colors.water} fontSize="0.12" pointerEvents="none">В</text>
+              {waterSymbol(node)}
+              {isSelected && <circle cx={node.x} cy={node.y} r="0.18" fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />}
+              <circle cx={node.x} cy={node.y} r="0.14" fill="transparent" />
             </g>
           );
         })}
@@ -1231,8 +1400,9 @@ export default function Plan2D({
           const isSelected = selected?.kind === 'vent' && selected.id === node.id;
           return (
             <g key={node.id} data-kind="vent" data-id={node.id} data-system="vent">
-              <circle cx={node.x} cy={node.y} r="0.11" fill="#101825" stroke={isSelected ? colors.itemSelected : colors.vent} strokeWidth="0.035" />
-              <text x={node.x} y={node.y + 0.035} textAnchor="middle" fill={colors.vent} fontSize="0.12" pointerEvents="none">О</text>
+              {ventSymbol(node)}
+              {isSelected && <circle cx={node.x} cy={node.y} r="0.19" fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />}
+              <circle cx={node.x} cy={node.y} r="0.14" fill="transparent" />
             </g>
           );
         })}
@@ -1240,10 +1410,25 @@ export default function Plan2D({
           const isSelected = selected?.kind === 'shaft' && selected.id === shaft.id;
           return (
             <g key={shaft.id} data-kind="shaft" data-id={shaft.id} data-system="vent">
-              <rect x={shaft.x - 0.1} y={shaft.y - 0.1} width="0.2" height="0.2" fill="#101825" stroke={isSelected ? colors.itemSelected : colors.shaft} strokeWidth="0.035" />
+              <rect x={shaft.x - 0.11} y={shaft.y - 0.11} width="0.22" height="0.22" rx="0.02" fill={colors.shaft} fillOpacity=".25" stroke={isSelected ? colors.itemSelected : colors.shaft} strokeWidth="0.03" />
+              {[0, 1, 2].map(index => (
+                <line key={index} x1={shaft.x - 0.07} y1={shaft.y - 0.05 + index * 0.05} x2={shaft.x + 0.07} y2={shaft.y - 0.05 + index * 0.05} stroke={colors.shaft} strokeWidth="0.018" />
+              ))}
             </g>
           );
         })}
+
+        {placementGhost && placementGhost.kind === 'item' && (
+          <g transform={`translate(${placementGhost.x} ${placementGhost.y})`} opacity="0.78" pointerEvents="none">
+            <g transform={`rotate(${placementGhost.rot} ${placementGhost.w / 2} ${placementGhost.h / 2})`}>
+              <rect width={placementGhost.w} height={placementGhost.h} rx="0.035" fill={itemColor(placementGhost.itemKind)} fillOpacity=".5" />
+              <rect x="-0.02" y="-0.02" width={placementGhost.w + 0.04} height={placementGhost.h + 0.04} fill="none" stroke={placementGhost.ok ? colors.vent : '#ff3d8a'} strokeWidth="0.035" strokeDasharray=".1 .07" />
+            </g>
+          </g>
+        )}
+        {placementGhost && placementGhost.kind === 'point' && (
+          <circle cx={placementGhost.x} cy={placementGhost.y} r="0.09" fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />
+        )}
 
         {drawingPreview && (
           <line x1={drawingPreview.start.x} y1={drawingPreview.start.y} x2={drawingPreview.end.x} y2={drawingPreview.end.y} stroke={colors.itemSelected} strokeWidth="0.06" strokeDasharray=".12 .08" />

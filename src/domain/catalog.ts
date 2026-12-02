@@ -1,4 +1,4 @@
-import { resolveItemMove } from './placement';
+import { resolveItemMove, type PlacementOptions } from './placement';
 import type { Circuit, Floor, Pt } from './types';
 
 export type CatalogCategory = 'kitchen' | 'furniture' | 'bathroom' | 'technology' | 'electrical' | 'water' | 'ventilation' | 'my';
@@ -171,6 +171,7 @@ export function placeCatalogEntry(
   entry: CatalogEntry,
   point: Pt,
   rotation = 0,
+  options: Partial<PlacementOptions> = {},
 ): { floor: Floor; selection: CatalogSelection | null; error: string | null } {
   if (entry.kind === 'item') {
     const candidate = {
@@ -188,7 +189,7 @@ export function placeCatalogEntry(
       color: entry.color,
       module: entry.module,
     };
-    const placement = resolveItemMove(floor, candidate, { x: candidate.x, y: candidate.y });
+    const placement = resolveItemMove(floor, candidate, { x: candidate.x, y: candidate.y }, options);
     if (!placement.ok) return { floor, selection: null, error: 'Здесь объект пересекается со стеной или другим предметом' };
     const host = placement.surfaceId ? floor.items.find(item => item.id === placement.surfaceId) : undefined;
     const placed = {
