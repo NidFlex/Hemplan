@@ -176,8 +176,8 @@ export function itemSymbol(item: Item, fill: string, stroke: string) {
     case 'stool':
       return (
         <>
-          <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) / 2} fill={fill} fillOpacity=".92" stroke={stroke} strokeWidth="0.02" />
-          <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.3} fill={light} stroke={stroke} strokeWidth="0.012" />
+          <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} fill={fill} fillOpacity=".92" stroke={stroke} strokeWidth="0.02" />
+          <ellipse cx={w / 2} cy={h / 2} rx={w * 0.3} ry={h * 0.3} fill={light} stroke={stroke} strokeWidth="0.012" />
         </>
       );
     case 'desk':
@@ -305,30 +305,32 @@ export function itemSymbol(item: Item, fill: string, stroke: string) {
     case 'plant': {
       const cx = w / 2;
       const cy = h / 2;
+      const rx = w * 0.22;
+      const ry = h * 0.22;
       const r = Math.min(w, h) * 0.22;
       return (
         <>
           {[0, 1, 2, 3, 4, 5].map(index => {
             const angle = index / 6 * Math.PI * 2;
-            return <circle key={index} cx={cx + Math.cos(angle) * r} cy={cy + Math.sin(angle) * r} r={r} fill={fill} fillOpacity=".8" stroke={stroke} strokeWidth="0.012" />;
+            return <circle key={index} cx={cx + Math.cos(angle) * rx} cy={cy + Math.sin(angle) * ry} r={r} fill={fill} fillOpacity=".8" stroke={stroke} strokeWidth="0.012" />;
           })}
-          <circle cx={cx} cy={cy} r={r * 0.9} fill={shade(fill, 0.85)} stroke={stroke} strokeWidth="0.012" />
+          <ellipse cx={cx} cy={cy} rx={rx * 0.9} ry={ry * 0.9} fill={shade(fill, 0.85)} stroke={stroke} strokeWidth="0.012" />
         </>
       );
     }
     case 'lamp':
       return (
         <>
-          <circle cx={w / 2} cy={h / 2} r={Math.min(w, h) * 0.32} fill={fill} fillOpacity=".9" stroke={stroke} strokeWidth="0.016" />
+          <ellipse cx={w / 2} cy={h / 2} rx={w * 0.32} ry={h * 0.32} fill={fill} fillOpacity=".9" stroke={stroke} strokeWidth="0.016" />
           {[0, 1, 2, 3, 4, 5, 6, 7].map(index => {
             const angle = index / 8 * Math.PI * 2;
             return (
               <line
                 key={index}
-                x1={w / 2 + Math.cos(angle) * Math.min(w, h) * 0.36}
-                y1={h / 2 + Math.sin(angle) * Math.min(w, h) * 0.36}
-                x2={w / 2 + Math.cos(angle) * Math.min(w, h) * 0.48}
-                y2={h / 2 + Math.sin(angle) * Math.min(w, h) * 0.48}
+                x1={w / 2 + Math.cos(angle) * w * 0.36}
+                y1={h / 2 + Math.sin(angle) * h * 0.36}
+                x2={w / 2 + Math.cos(angle) * w * 0.48}
+                y2={h / 2 + Math.sin(angle) * h * 0.48}
                 stroke={stroke}
                 strokeWidth="0.014"
               />

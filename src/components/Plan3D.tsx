@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildCabinetParts, normalizeCabinetModule } from '../domain/cabinet';
-import { shade } from '../domain/color';
 import { buildItemParts } from '../domain/item-models';
-import { buildRooms, itemPolygon, openingCenter, openingEndpoints, wallFrame, wallFrameAt, wallPointAt, wallPolygon, wallStripPolygon } from '../domain/geometry';
-import { calculateRoomHeatmap } from '../domain/heatmap';
-import { projectPoint3D, type Camera3D } from '../domain/isometric';
-import { findTrunkTap } from '../domain/trunks';
-import type { Circuit, Floor, Item, Pt } from '../domain/types';
+import { buildRooms, itemPolygon, wallFrame, wallFrameAt, wallPointAt, wallRenderSegments } from '../domain/geometry';
 import { linkColor } from '../domain/network';
+import { findTrunkTap } from '../domain/trunks';
+import type { Circuit, Floor, Pt } from '../domain/types';
 import type { Selection } from './Plan2D';
 
 type Props = {
@@ -21,25 +20,16 @@ type Props = {
   onSelect: (selection: Selection) => void;
 };
 
-type Hit = { x: number; y: number; radius: number; depth: number; selection: Exclude<Selection, null> };
-type Face = { points: Array<Pt & { depth: number }>; depth: number; fill: string; stroke?: string };
-type Gesture = { x: number; y: number; camera: Camera3D; moved: boolean; pan: boolean };
-type CameraState = Camera3D & { floorId: string };
-type Bounds = { x: number; y: number; width: number; height: number };
-type Point3 = Pt & { z: number };
-
 type Scene3DSettings = {
   scale: number;
   rotation: number;
   tilt: number;
   wallHeight: number;
   cutaway: number;
-  heightSpread: number;
   glow: number;
   flowSpeed: number;
   trunkThickness: number;
   quality: string;
-  cutNearWalls: boolean;
   grid: boolean;
   shadows: boolean;
   wireframe: boolean;
@@ -59,12 +49,10 @@ function readScene3D(settings: Record<string, unknown>): Scene3DSettings {
     tilt: Number(settings['scene3d.tilt'] ?? 58),
     wallHeight: Number(settings['scene3d.wallHeight'] ?? 2.7),
     cutaway: Number(settings['scene3d.cutaway'] ?? 16),
-    heightSpread: Number(settings['scene3d.heightSpread'] ?? 0),
     glow: Number(settings['scene3d.glow'] ?? 55),
-    flowSpeed: Number(settings['scene3d.flowSpeed'] ?? 1.0),
+    flowSpeed: Number(settings['scene3d.flowSpeed'] ?? 1),
     trunkThickness: Number(settings['scene3d.trunkThickness'] ?? 2),
     quality: String(settings['scene3d.quality'] ?? 'balanced'),
-    cutNearWalls: Boolean(settings['scene3d.cutNearWalls'] ?? false),
     grid: Boolean(settings['scene3d.grid'] ?? true),
     shadows: Boolean(settings['scene3d.shadows'] ?? true),
     wireframe: Boolean(settings['scene3d.wireframe'] ?? false),
@@ -78,17 +66,8 @@ function readScene3D(settings: Record<string, unknown>): Scene3DSettings {
   };
 }
 
-// Параметры анимации потоков по системам как в v43: штрих, скорость и толщина относительно трассы
-const flowPresets = {
-  elec: { dash: [5, 17], speed: 46, width: 0.6 },
-  water: { dash: [5, 17], speed: 46, width: 0.7 },
-  hotWater: { dash: [5, 17], speed: 40, width: 0.7 },
-  vent: { dash: [9, 20], speed: 62, width: 1.1 },
-};
-
 const colors = {
   floor: '#172233',
-  grid: '#34445a',
   exterior: '#98a9bd',
   interior: '#66778e',
   glass: '#43b9d1',
@@ -103,60 +82,7 @@ const colors = {
   selected: '#57e6bf',
 };
 
-function floorBounds(walls: Floor['walls']): Bounds {
-  const points = walls.flatMap(wall => wallPolygon(wall));
-  if (!points.length) return { x: 0, y: 0, width: 8, height: 6 };
-  const xs = points.map(point => point.x);
-  const ys = points.map(point => point.y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return {
-    x: x - 0.3,
-    y: y - 0.3,
-    width: Math.max(...xs) - x + 0.6,
-    height: Math.max(...ys) - y + 0.6,
-  };
-}
-
-function rotateCorners(item: Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rot'>): Pt[] {
-  const centerX = item.x + item.w / 2;
-  const centerY = item.y + item.h / 2;
-  const angle = item.rot * Math.PI / 180;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  return [
-    { x: item.x, y: item.y },
-    { x: item.x + item.w, y: item.y },
-    { x: item.x + item.w, y: item.y + item.h },
-    { x: item.x, y: item.y + item.h },
-  ].map(point => {
-    const dx = point.x - centerX;
-    const dy = point.y - centerY;
-    return { x: centerX + dx * cos - dy * sin, y: centerY + dx * sin + dy * cos };
-  });
-}
-
-function rotateCabinetPart(item: Item, part: { x: number; y: number; w: number; d: number }): Pt[] {
-  const centerX = item.x + item.w / 2;
-  const centerY = item.y + item.h / 2;
-  const angle = item.rot * Math.PI / 180;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  return [
-    { x: item.x + part.x, y: item.y + part.y },
-    { x: item.x + part.x + part.w, y: item.y + part.y },
-    { x: item.x + part.x + part.w, y: item.y + part.y + part.d },
-    { x: item.x + part.x, y: item.y + part.y + part.d },
-  ].map(point => {
-    const dx = point.x - centerX;
-    const dy = point.y - centerY;
-    return { x: centerX + dx * cos - dy * sin, y: centerY + dx * sin + dy * cos };
-  });
-}
-
-function segmentPolygon(wall: Floor['walls'][number], start: number, end: number): Pt[] {
-  return wallStripPolygon(wall, start, end);
-}
+const roundKinds = new Set(['stool', 'plant', 'lamp', 'robot', 'alice', 'coffee', 'bidet', 'charger']);
 
 function itemColor(kind: string) {
   if (['fridge', 'washer', 'dw', 'oven', 'boiler', 'mw'].includes(kind)) return colors.appliance;
@@ -165,725 +91,550 @@ function itemColor(kind: string) {
   return colors.furniture;
 }
 
-function isSelected(selected: Selection, kind: NonNullable<Selection>['kind'], id: string) {
-  return selected?.kind === kind && selected.id === id;
+function boundsOf(walls: Floor['walls']) {
+  const points = walls.flatMap(wall => [wall.a, wall.b]);
+  if (!points.length) return { x: 0, y: 0, width: 8, height: 6 };
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x: x - 0.3, y: y - 0.3, width: Math.max(...xs) - x + 0.6, height: Math.max(...ys) - y + 0.6 };
+}
+
+// План (x, y) → three (x, высота, y): экструзия формы в плоскости XY с поворотом.
+function extrudePlan(points: Pt[], bottom: number, top: number): THREE.BufferGeometry {
+  const shape = new THREE.Shape(points.map(point => new THREE.Vector2(point.x, -point.y)));
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.005, top - bottom), bevelEnabled: false });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, bottom, 0);
+  return geometry;
+}
+
+function labelSprite(text: string, sub: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const context = canvas.getContext('2d')!;
+  context.textAlign = 'center';
+  context.font = '600 30px system-ui, sans-serif';
+  context.fillStyle = '#d3deeb';
+  context.fillText(text, 128, 38);
+  context.font = '22px monospace';
+  context.fillStyle = '#8797ad';
+  context.fillText(sub, 128, 72);
+  const texture = new THREE.CanvasTexture(canvas);
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(2.2, 0.82, 1);
+  return sprite;
 }
 
 export default function Plan3D({
-  floor,
-  circuits,
-  selected,
-  routeHeight,
-  settings,
-  showHeatmap = false,
-  onUpdateSetting,
-  onSelect,
+  floor, circuits, selected, routeHeight, settings, onSelect,
 }: Props) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const hitsRef = useRef<Hit[]>([]);
-  const gestureRef = useRef<Gesture | null>(null);
-  const walls = floor.walls;
-  const openings = floor.openings;
-  const roomNames = floor.roomNames;
-  const bounds = useMemo(() => floorBounds(walls), [walls]);
-  const defaultCenter = useMemo(
-    () => ({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }),
-    [bounds],
-  );
-  const rooms = useMemo(
-    () => buildRooms({ walls, openings, roomNames }).rooms,
-    [walls, openings, roomNames],
-  );
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const worldRef = useRef<THREE.Group | null>(null);
+  const wallGroupsRef = useRef<Array<{ group: THREE.Group; nx: number; ny: number; kind: string; cx: number; cy: number }>>([]);
+  const walkRef = useRef({ active: false, x: 0, y: 0, yaw: 35, pitch: 8 });
+  const [walkMode, setWalkMode] = useState(false);
+  walkRef.current.active = walkMode;
 
   const scene3d = useMemo(() => readScene3D(settings), [settings]);
-  const heatmap = useMemo(
-    () => (showHeatmap ? calculateRoomHeatmap(floor) : {}),
-    [showHeatmap, floor],
-  );
+  const scene3dRef = useRef(scene3d);
+  scene3dRef.current = scene3d;
+  const bounds = useMemo(() => boundsOf(floor.walls), [floor.walls]);
+  const center = useMemo(() => ({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }), [bounds]);
+  const rooms = useMemo(() => buildRooms({ walls: floor.walls, openings: floor.openings, roomNames: floor.roomNames }).rooms, [floor.walls, floor.openings, floor.roomNames]);
 
-  const [cameraState, setCamera] = useState<CameraState>({
-    rotation: scene3d.rotation,
-    tilt: scene3d.tilt,
-    zoom: scene3d.scale / 100,
-    center: defaultCenter,
-    floorId: floor.id,
-  });
-
-  // Синхронизация камеры при смене этажа
+  // Инициализация WebGL-рендера, света, орбиты и цикла отрисовки (один раз).
   useEffect(() => {
-    setCamera(current => {
-      if (current.floorId !== floor.id) {
-        return {
-          rotation: scene3d.rotation,
-          tilt: scene3d.tilt,
-          zoom: scene3d.scale / 100,
-          center: defaultCenter,
-          floorId: floor.id,
-        };
-      }
-      return current;
-    });
-  }, [floor.id, defaultCenter]);
+    const container = containerRef.current;
+    if (!container) return;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
 
-  // Синхронизация камеры при изменении settings извне (кнопка "Сброс")
-  useEffect(() => {
-    setCamera(current => ({
-      ...current,
-      rotation: scene3d.rotation,
-      tilt: scene3d.tilt,
-      zoom: scene3d.scale / 100,
-    }));
-  }, [scene3d.rotation, scene3d.tilt, scene3d.scale]);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0b121e');
+    sceneRef.current = scene;
 
-  const camera = useMemo(
-    () => cameraState.floorId === floor.id
-      ? cameraState
-      : { ...cameraState, center: defaultCenter, floorId: floor.id },
-    [cameraState, defaultCenter, floor.id],
-  );
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 200);
+    cameraRef.current = camera;
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const context = canvas?.getContext('2d');
-    if (!canvas || !context) return;
-    let flowTime = 0;
+    const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x0b121e, 1.0);
+    scene.add(hemi);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(12, 22, 9);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -20;
+    sun.shadow.camera.right = 20;
+    sun.shadow.camera.top = 20;
+    sun.shadow.camera.bottom = -20;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
 
-    const draw = () => {
-      const rect = canvas.getBoundingClientRect();
-      const width = Math.max(1, rect.width);
-      const height = Math.max(1, rect.height);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 1;
+    controls.maxDistance = 60;
+    controlsRef.current = controls;
 
-      // Качество рендера через devicePixelRatio
-      let ratio = window.devicePixelRatio || 1;
-      if (scene3d.quality === 'fast') ratio = 1;
-      else if (scene3d.quality === 'balanced') ratio = Math.min(2, ratio);
+    const world = new THREE.Group();
+    scene.add(world);
+    worldRef.current = world;
 
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
-      context.fillStyle = '#0b121e';
-      context.fillRect(0, 0, width, height);
-
-      const span = Math.max(bounds.width, bounds.height, 5);
-      const scale = Math.min(width / (span + 2.5), height / (span * 0.95 + 2.5)) * 0.92 * camera.zoom;
-      const viewport = { width, height, scale };
-      const faces: Face[] = [];
-      const hits: Hit[] = [];
-      const glassPanels: Array<{ lower: Array<Pt & { depth: number }>; upper: Array<Pt & { depth: number }> }> = [];
-      const project = (point: Point3) => projectPoint3D(point, camera, viewport);
-      const addHit = (point: Point3, radius: number, selection: Exclude<Selection, null>) => {
-        const projected = project(point);
-        hits.push({ x: projected.x, y: projected.y, radius, depth: projected.depth, selection });
-      };
-      const addFace = (points: Pt[], bottom: number, top: number, fill: string, bias = 0) => {
-        if (top - bottom <= 0.005) return;
-        const lower = points.map(point => project({ ...point, z: bottom }));
-        const upper = points.map(point => project({ ...point, z: top }));
-        const depth = [...lower, ...upper].reduce((sum, point) => sum + point.depth, 0) / (lower.length + upper.length) + bias;
-        for (let index = 0; index < points.length; index++) {
-          const next = (index + 1) % points.length;
-          faces.push({
-            points: [lower[index], lower[next], upper[next], upper[index]],
-            depth: (lower[index].depth + lower[next].depth + upper[next].depth + upper[index].depth) / 4 + bias,
-            fill: shade(fill, 0.72),
-            stroke: '#080d16',
-          });
-        }
-        faces.push({ points: upper, depth, fill: shade(fill, 1.12), stroke: shade(fill, 0.62) });
-      };
-      const addLine = (
-        points: Point3[],
-        color: string,
-        lineWidth: number,
-        dash: number[] = [],
-        flow?: { dash: number[]; speed: number; width: number },
-      ) => {
-        if (points.length < 2) return;
-        const projected = points.map(project);
-        const trace = () => {
-          context.beginPath();
-          projected.forEach((point, index) => {
-            if (index === 0) context.moveTo(point.x, point.y);
-            else context.lineTo(point.x, point.y);
-          });
-        };
-
-        // Свечение трасс
-        const glowIntensity = scene3d.glow / 100;
-        if (glowIntensity > 0 && !scene3d.wireframe) {
-          context.save();
-          context.shadowColor = color;
-          context.shadowBlur = glowIntensity * 12;
-          trace();
-          context.strokeStyle = color;
-          context.lineWidth = lineWidth * (1 + glowIntensity * 0.5);
-          context.lineCap = 'round';
-          context.lineJoin = 'round';
-          context.setLineDash(dash);
-          context.stroke();
-          context.restore();
-        }
-
-        trace();
-        context.strokeStyle = color;
-        context.lineWidth = lineWidth;
-        context.lineCap = 'round';
-        context.lineJoin = 'round';
-        context.setLineDash(dash);
-        context.stroke();
-        context.setLineDash([]);
-
-        if (flow && scene3d.flow && scene3d.flowSpeed > 0) {
-          context.save();
-          context.strokeStyle = color;
-          context.lineWidth = Math.max(1, lineWidth * flow.width);
-          context.globalAlpha = 0.95;
-          context.setLineDash(flow.dash);
-          context.lineDashOffset = -flowTime * flow.speed * scene3d.flowSpeed;
-          trace();
-          context.stroke();
-          context.restore();
-        }
-      };
-
-      for (const room of rooms) {
-        const polygon = [
-          { x: room.bbox.x, y: room.bbox.y },
-          { x: room.bbox.x + room.bbox.w, y: room.bbox.y },
-          { x: room.bbox.x + room.bbox.w, y: room.bbox.y + room.bbox.h },
-          { x: room.bbox.x, y: room.bbox.y + room.bbox.h },
-        ];
-        const projected = polygon.map(point => project({ ...point, z: -0.02 }));
-        const floorDepth = projected.reduce((sum, point) => sum + point.depth, 0) / projected.length - 0.2;
-        faces.push({
-          points: projected,
-          depth: floorDepth,
-          fill: colors.floor,
-          stroke: '#2b394c',
-        });
-        const heat = heatmap[room.id];
-        if (heat && !scene3d.wireframe) {
-          faces.push({
-            points: projected,
-            depth: floorDepth + 0.01,
-            fill: `rgba(255, 61, 138, ${(heat.opacity * 0.5).toFixed(3)})`,
-          });
-        }
-        addHit({ ...room.centroid, z: 0 }, 24, { kind: 'room', id: room.id });
-      }
-
-      if (scene3d.shadows && scene3d.furniture) {
-        for (const item of floor.items) {
-          if (item.kind === 'rug' || item.z0 > 0.4) continue;
-          const shadowPolygon = rotateCorners({ ...item, x: item.x + 0.1, y: item.y + 0.1 });
-          const points = shadowPolygon.map(point => project({ ...point, z: 0.004 }));
-          faces.push({
-            points,
-            depth: points.reduce((sum, point) => sum + point.depth, 0) / points.length - 0.02,
-            fill: 'rgba(0, 0, 0, 0.34)',
-          });
-        }
-      }
-
-      for (const wall of floor.walls) {
-        const frame = wallFrame(wall);
-        const wallOpenings = floor.openings
-          .filter(opening => opening.wallId === wall.id)
-          .map(opening => ({
-            opening,
-            start: Math.max(0, opening.offset - opening.width / 2),
-            end: Math.min(frame.length, opening.offset + opening.width / 2),
-          }))
-          .filter(entry => entry.end > entry.start);
-        const boundaries = [...new Set([0, frame.length, ...wallOpenings.flatMap(entry => [entry.start, entry.end])])].sort((a, b) => a - b);
-        const middleFrame = wallFrameAt(wall, frame.length / 2);
-        const facing = middleFrame.nx * -Math.sin(camera.rotation * Math.PI / 180) +
-          middleFrame.ny * -Math.cos(camera.rotation * Math.PI / 180);
-
-        // Используем scene3d.wallHeight и scene3d.cutaway
-        const wallTop = scene3d.cutaway > 0 && wall.kind === 'ext' && facing > 0.12
-          ? Math.min(scene3d.wallHeight, scene3d.wallHeight - scene3d.cutaway / 100)
-          : scene3d.wallHeight;
-        const materialColors: Record<string, string> = {
-          concrete: colors.exterior,
-          brick: '#a26d61',
-          block: '#9eacbd',
-          gypsum: colors.interior,
-          wood: '#a8753d',
-          glass: colors.glass,
-          other: colors.interior,
-        };
-        const wallColor = wall.material ? materialColors[wall.material] ?? colors.interior : wall.kind === 'ext' ? colors.exterior : colors.interior;
-
-        for (let index = 0; index < boundaries.length - 1; index++) {
-          const start = boundaries[index];
-          const end = boundaries[index + 1];
-          if (end - start < 0.005) continue;
-          const midpoint = (start + end) / 2;
-          const activeOpening = wallOpenings.find(entry => midpoint > entry.start && midpoint < entry.end)?.opening;
-          const polygon = segmentPolygon(wall, start, end);
-          if (!activeOpening) {
-            addFace(polygon, 0, wallTop, wallColor);
-            continue;
-          }
-          const openingTop = Math.min(wallTop, activeOpening.sill + activeOpening.height);
-          const sill = activeOpening.type === 'window' ? Math.min(wallTop, activeOpening.sill) : 0;
-          addFace(polygon, 0, sill, wallColor);
-          addFace(polygon, openingTop, wallTop, wallColor);
-        }
-        const wallMiddle = wallPointAt(wall, frame.length / 2);
-        if (isSelected(selected, 'wall', wall.id)) {
-          const point = project({ ...wallMiddle, z: wallTop });
-          hits.push({ x: point.x, y: point.y, radius: 25, depth: point.depth + 0.5, selection: { kind: 'wall', id: wall.id } });
-        } else {
-          addHit({ ...wallMiddle, z: wallTop * 0.65 }, 10, { kind: 'wall', id: wall.id });
-        }
-      }
-
-      if (scene3d.grid) {
-        context.save();
-        context.beginPath();
-        for (const room of rooms) {
-          const points = [
-            { x: room.bbox.x, y: room.bbox.y },
-            { x: room.bbox.x + room.bbox.w, y: room.bbox.y },
-            { x: room.bbox.x + room.bbox.w, y: room.bbox.y + room.bbox.h },
-            { x: room.bbox.x, y: room.bbox.y + room.bbox.h },
-          ].map(point => project({ ...point, z: 0.01 }));
-          points.forEach((point, index) => {
-            if (index === 0) context.moveTo(point.x, point.y);
-            else context.lineTo(point.x, point.y);
-          });
-          context.closePath();
-        }
-        if (rooms.length) {
-          context.clip();
-          context.strokeStyle = colors.grid;
-          context.lineWidth = 0.6;
-          context.globalAlpha = 0.55;
-          for (let x = Math.ceil(bounds.x); x <= bounds.x + bounds.width; x++) {
-            const start = project({ x, y: bounds.y, z: 0.01 });
-            const end = project({ x, y: bounds.y + bounds.height, z: 0.01 });
-            context.beginPath();
-            context.moveTo(start.x, start.y);
-            context.lineTo(end.x, end.y);
-            context.stroke();
-          }
-          for (let y = Math.ceil(bounds.y); y <= bounds.y + bounds.height; y++) {
-            const start = project({ x: bounds.x, y, z: 0.01 });
-            const end = project({ x: bounds.x + bounds.width, y, z: 0.01 });
-            context.beginPath();
-            context.moveTo(start.x, start.y);
-            context.lineTo(end.x, end.y);
-            context.stroke();
-          }
-        }
-        context.restore();
-      }
-
-      for (const panel of glassPanels) {
-        context.beginPath();
-        context.moveTo(panel.lower[0].x, panel.lower[0].y);
-        context.lineTo(panel.lower[1].x, panel.lower[1].y);
-        context.lineTo(panel.upper[1].x, panel.upper[1].y);
-        context.lineTo(panel.upper[0].x, panel.upper[0].y);
-        context.closePath();
-        context.fillStyle = 'rgba(67, 185, 209, 0.28)';
-        context.fill();
-        context.strokeStyle = colors.glass;
-        context.lineWidth = 1.2;
-        context.stroke();
-      }
-
-      for (const opening of floor.openings) {
-        const wall = floor.walls.find(candidate => candidate.id === opening.wallId);
-        if (!wall || (opening.type !== 'window' && opening.type !== 'glass')) continue;
-        const center = openingCenter(wall, opening);
-        const pane = openingEndpoints(wall, opening);
-        glassPanels.push({
-          lower: pane.map(point => project({ ...point, z: opening.sill })),
-          upper: pane.map(point => project({ ...point, z: opening.sill + opening.height })),
-        });
-        addHit({ ...center, z: opening.sill + opening.height / 2 }, 9, { kind: 'opening', id: opening.id });
-      }
-
-      if (scene3d.furniture) {
-        for (const item of floor.items) {
-          if (item.kind === 'module') {
-            const cabinetModule = normalizeCabinetModule(item.module);
-            if (cabinetModule) {
-              for (const part of buildCabinetParts(cabinetModule)) {
-                addFace(rotateCabinetPart(item, part), part.z0, part.z1, part.color);
-              }
-              const center = project({ x: item.x + item.w / 2, y: item.y + item.h / 2, z: item.z1 + 0.03 });
-              hits.push({
-                x: center.x,
-                y: center.y,
-                radius: Math.max(12, Math.min(26, Math.min(item.w, item.h) * scale * 0.55)),
-                depth: center.depth + 0.15,
-                selection: { kind: 'item', id: item.id },
-              });
-              continue;
-            }
-          }
-          const baseColor = item.color ?? itemColor(item.kind);
-          const top = Math.max(item.z0 + 0.03, item.z1);
-          if (item.poly && item.poly.length >= 3) {
-            addFace(itemPolygon(item), item.z0, top, baseColor);
-          } else {
-            for (const part of buildItemParts(item, baseColor)) {
-              addFace(rotateCabinetPart(item, part), part.z0, part.z1, part.color, part.bias);
-            }
-          }
-          const center = project({ x: item.x + item.w / 2, y: item.y + item.h / 2, z: top });
-          hits.push({
-            x: center.x,
-            y: center.y,
-            radius: Math.max(12, Math.min(26, Math.min(item.w, item.h) * scale * 0.55)),
-            depth: center.depth + 0.15,
-            selection: { kind: 'item', id: item.id },
-          });
-        }
-      }
-
-      if (scene3d.ventilation) {
-        for (const shaft of floor.shafts) {
-          const size = Math.max(0.18, Math.sqrt(shaft.area));
-          const point = { x: shaft.x, y: shaft.y };
-          addFace([
-            { x: point.x - size / 2, y: point.y - size / 2 },
-            { x: point.x + size / 2, y: point.y - size / 2 },
-            { x: point.x + size / 2, y: point.y + size / 2 },
-            { x: point.x - size / 2, y: point.y + size / 2 },
-          ], 0, routeHeight, colors.shaft);
-          addHit({ ...point, z: routeHeight / 2 }, 12, { kind: 'shaft', id: shaft.id });
-        }
-      }
-
-      faces.sort((left, right) => left.depth - right.depth);
-      for (const face of faces) {
-        context.beginPath();
-        face.points.forEach((point, index) => {
-          if (index === 0) context.moveTo(point.x, point.y);
-          else context.lineTo(point.x, point.y);
-        });
-        context.closePath();
-        if (!scene3d.wireframe) {
-          context.fillStyle = face.fill;
-          context.fill();
-        }
-        if (face.stroke) {
-          context.strokeStyle = face.stroke;
-          context.lineWidth = 0.8;
-          context.stroke();
-        }
-      }
-
-      const defaultRoute = (start: Pt, end: Pt, startZ: number, endZ: number): Point3[] => {
-        const routeZ = Math.max(startZ, endZ, Math.min(routeHeight - 0.05, 2.1));
-        const corner = Math.abs(end.x - start.x) >= Math.abs(end.y - start.y)
-          ? { x: end.x, y: start.y }
-          : { x: start.x, y: end.y };
-        return [
-          { ...start, z: startZ },
-          { ...corner, z: routeZ },
-          { ...end, z: endZ },
-        ];
-      };
-
-      const trunkHeight = (trunkId: string) => {
-        const trunk = floor.trunks.find(candidate => candidate.id === trunkId);
-        if (!trunk) return routeHeight - 0.08;
-        return typeof trunk.level === 'number' ? trunk.level
-          : trunk.level === 'ceil' ? routeHeight - 0.08
-            : trunk.level === 'wall' ? routeHeight * 0.68 : 0.12;
-      };
-
-      // Толщина трасс из настроек
-      const baseLineWidth = 1.8 * (scene3d.trunkThickness / 2);
-
-      if (scene3d.electrical) {
-        for (const link of floor.links) {
-          const start = floor.nodes.find(node => node.id === link.fromId);
-          const end = floor.nodes.find(node => node.id === link.toId);
-          if (!start || !end) continue;
-          const color = linkColor(circuits.find(candidate => candidate.id === link.circuitId)?.kind, link.role);
-          const toTap = findTrunkTap(end, end.id, 'elec', floor.trunks);
-          const fromTap = toTap ? null : findTrunkTap(start, start.id, 'elec', floor.trunks);
-          if (toTap) {
-            addLine([
-              { x: end.x, y: end.y, z: end.h },
-              { ...toTap.point, z: trunkHeight(toTap.trunkId) },
-            ], color, baseLineWidth, [], flowPresets.elec);
-            continue;
-          }
-          if (fromTap) {
-            addLine([
-              { x: start.x, y: start.y, z: start.h },
-              { ...fromTap.point, z: trunkHeight(fromTap.trunkId) },
-            ], color, baseLineWidth, [], flowPresets.elec);
-            continue;
-          }
-          const points: Point3[] = [
-            { x: start.x, y: start.y, z: start.h },
-            ...link.waypoints.map(point => ({ ...point, z: Math.max(start.h, end.h, Math.min(routeHeight - 0.05, 2.1)) })),
-            { x: end.x, y: end.y, z: end.h },
-          ];
-          addLine(points, color, baseLineWidth, [], flowPresets.elec);
-        }
-      }
-
-      for (const node of floor.waterNodes) {
-        const endpoint = { x: node.x, y: node.y };
-        const origin = floor.collector;
-        const trunkTap = findTrunkTap(node, node.id, 'water', floor.trunks);
-        const route = trunkTap
-          ? [{ ...endpoint, z: node.h }, { ...trunkTap.point, z: trunkHeight(trunkTap.trunkId) }]
-          : node.waypoints?.length
-            ? [{ ...origin, z: floor.collector.h }, ...node.waypoints.map(point => ({ ...point, z: node.h })), { ...endpoint, z: node.h }]
-            : defaultRoute(origin, endpoint, floor.collector.h, node.h);
-        if (scene3d.water && node.cold) addLine(route, colors.water, baseLineWidth, [], flowPresets.water);
-        if (scene3d.water && node.hot) addLine(route, colors.hotWater, baseLineWidth, [4, 3], flowPresets.hotWater);
-        if (node.drainDia > 0) {
-          const drain = node.drainWaypoints?.length
-            ? node.drainWaypoints.map(point => ({ x: point.x, y: point.y, z: point.z ?? 0.05 }))
-            : [{ ...endpoint, z: node.h }, { ...floor.riser, z: 0.05 }];
-          if (scene3d.drain) addLine(drain, colors.drain, baseLineWidth * 0.85, [3, 3]);
-        }
-        if (scene3d.water) {
-          const point = project({ ...endpoint, z: node.h });
-          context.beginPath();
-          context.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
-          context.fillStyle = colors.water;
-          context.fill();
-          hits.push({ x: point.x, y: point.y, radius: 14, depth: point.depth + 0.5, selection: { kind: 'water', id: node.id } });
-        }
-      }
-
-      if (scene3d.ventilation) {
-        for (const node of floor.ventNodes) {
-          const shaft = node.shaftId ? floor.shafts.find(candidate => candidate.id === node.shaftId) : undefined;
-          const endpoint = { x: node.x, y: node.y };
-          const trunkTap = findTrunkTap(node, node.id, 'vent', floor.trunks);
-          const route = trunkTap
-            ? [{ ...endpoint, z: node.h }, { ...trunkTap.point, z: trunkHeight(trunkTap.trunkId) }]
-            : node.waypoints?.length
-              ? [{ ...endpoint, z: node.h }, ...node.waypoints.map(point => ({ ...point, z: point.z ?? node.h }))]
-              : shaft
-                ? [{ ...endpoint, z: node.h }, { x: shaft.x, y: shaft.y, z: node.h }, { x: shaft.x, y: shaft.y, z: 0.05 }]
-                : [];
-          addLine(route, colors.ventilation, baseLineWidth * 1.2, [], flowPresets.vent);
-          const point = project({ ...endpoint, z: node.h });
-          context.beginPath();
-          context.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
-          context.fillStyle = colors.ventilation;
-          context.fill();
-          hits.push({ x: point.x, y: point.y, radius: 14, depth: point.depth + 0.5, selection: { kind: 'vent', id: node.id } });
-        }
-      }
-
-      if (scene3d.electrical) {
-        for (const node of floor.nodes) {
-          const point = project({ x: node.x, y: node.y, z: node.h });
-          const color = node.kind === 'panel' ? '#ffac57' : node.kind === 'jbox' ? '#a777ff' : '#5d8fff';
-          context.beginPath();
-          if (node.kind === 'panel' || node.kind === 'jbox') {
-            context.rect(point.x - 4.5, point.y - 4.5, 9, 9);
-          } else {
-            context.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
-          }
-          context.fillStyle = '#101825';
-          context.fill();
-          context.strokeStyle = color;
-          context.lineWidth = 1.5;
-          context.stroke();
-          hits.push({ x: point.x, y: point.y, radius: 13, depth: point.depth + 0.8, selection: { kind: 'node', id: node.id } });
-        }
-      }
-
-      for (const trunk of floor.trunks) {
-        if (trunk.waypoints.length < 2) continue;
-        if (trunk.system === 'elec' && !scene3d.electrical) continue;
-        if (trunk.system === 'water' && !scene3d.water) continue;
-        if (trunk.system === 'drain' && !scene3d.drain) continue;
-        if (trunk.system === 'vent' && !scene3d.ventilation) continue;
-        const z = trunkHeight(trunk.id);
-        const color = trunk.system === 'water'
-          ? colors.water
-          : trunk.system === 'vent' ? colors.ventilation : colors.electrical;
-        const flow = trunk.system === 'water' ? flowPresets.water
-          : trunk.system === 'vent' ? flowPresets.vent : flowPresets.elec;
-        addLine(trunk.waypoints.map(point => ({ ...point, z })), color, baseLineWidth * 1.4, [], flow);
-      }
-
-      if (selected) {
-        const item = scene3d.furniture && selected.kind === 'item'
-          ? floor.items.find(candidate => candidate.id === selected.id)
-          : undefined;
-        if (item) {
-          const center = project({ x: item.x + item.w / 2, y: item.y + item.h / 2, z: item.z1 + 0.03 });
-          context.beginPath();
-          context.arc(center.x, center.y, 10, 0, Math.PI * 2);
-          context.strokeStyle = colors.selected;
-          context.lineWidth = 2;
-          context.stroke();
-        }
-      }
-
-      if (scene3d.dimensions) {
-        for (const room of rooms) {
-          const point = project({ ...room.centroid, z: 0.04 });
-          context.textAlign = 'center';
-          context.font = '600 11px system-ui, sans-serif';
-          context.lineWidth = 3;
-          context.strokeStyle = '#0b121e';
-          context.strokeText(room.name, point.x, point.y);
-          context.fillStyle = '#d3deeb';
-          context.fillText(room.name, point.x, point.y);
-          context.font = '10px monospace';
-          context.strokeText(`${room.bbox.w.toFixed(2)} × ${room.bbox.h.toFixed(2)} м · ${room.area.toFixed(1)} м²`, point.x, point.y + 14);
-          context.fillStyle = '#8797ad';
-          context.fillText(`${room.bbox.w.toFixed(2)} × ${room.bbox.h.toFixed(2)} м · ${room.area.toFixed(1)} м²`, point.x, point.y + 14);
-        }
-      }
-
-      hitsRef.current = hits;
-      const compassX = width - 34;
-      const compassY = 32;
-      const angle = camera.rotation * Math.PI / 180;
-      context.strokeStyle = '#708198';
-      context.beginPath();
-      context.arc(compassX, compassY, 17, 0, Math.PI * 2);
-      context.stroke();
-      context.strokeStyle = colors.electrical;
-      context.lineWidth = 2;
-      context.beginPath();
-      context.moveTo(compassX, compassY);
-      context.lineTo(compassX + Math.sin(angle) * 13, compassY + Math.cos(angle) * 13);
-      context.stroke();
-      context.fillStyle = '#aab6c8';
-      context.font = '10px monospace';
-      context.textAlign = 'center';
-      context.fillText('N', compassX, compassY - 22);
+    const resize = () => {
+      const width = Math.max(1, container.clientWidth);
+      const height = Math.max(1, container.clientHeight);
+      renderer.setSize(width, height);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
     };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
 
-    const observer = new ResizeObserver(draw);
-    observer.observe(canvas);
-    const hasVisibleFlowRoutes = (scene3d.electrical && floor.links.length > 0) ||
-      (scene3d.water && floor.waterNodes.some(node => node.cold || node.hot)) ||
-      (scene3d.ventilation && floor.ventNodes.length > 0) ||
-      floor.trunks.some(trunk =>
-        (trunk.system === 'elec' && scene3d.electrical) ||
-        (trunk.system === 'water' && scene3d.water) ||
-        (trunk.system === 'vent' && scene3d.ventilation));
-    let animationFrame = 0;
-    if (scene3d.flow && scene3d.flowSpeed > 0 && hasVisibleFlowRoutes) {
-      const animate = (time: number) => {
-        flowTime = time / 1000;
-        draw();
-        animationFrame = requestAnimationFrame(animate);
-      };
-      animationFrame = requestAnimationFrame(animate);
-    } else {
-      draw();
-    }
+    // Прогулка: обзор тягой, шаг WASD/колесо; орбита иначе через OrbitControls.
+    let dragging = false;
+    let downX = 0;
+    let downY = 0;
+    let moved = false;
+    const dom = renderer.domElement;
+    const onDown = (event: PointerEvent) => {
+      dragging = true;
+      moved = false;
+      downX = event.clientX;
+      downY = event.clientY;
+      dom.setPointerCapture(event.pointerId);
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!dragging) return;
+      const dx = event.clientX - downX;
+      const dy = event.clientY - downY;
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+      if (!walkRef.current.active) return;
+      if (event.shiftKey) {
+        const yaw = walkRef.current.yaw * Math.PI / 180;
+        walkRef.current.x += Math.sin(yaw) * -dy * 0.01 + Math.cos(yaw) * dx * 0.01;
+        walkRef.current.y += Math.cos(yaw) * -dy * 0.01 - Math.sin(yaw) * dx * 0.01;
+      } else {
+        walkRef.current.yaw += dx * 0.3;
+        walkRef.current.pitch = Math.max(-30, Math.min(60, walkRef.current.pitch + dy * 0.2));
+      }
+      downX = event.clientX;
+      downY = event.clientY;
+    };
+    const onUp = (event: PointerEvent) => {
+      dragging = false;
+      if (moved) return;
+      const rect = dom.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(ndc, camera);
+      const hits = ray.intersectObjects(world.children, true);
+      for (const hit of hits) {
+        let object: THREE.Object3D | null = hit.object;
+        while (object && !object.userData.selection) object = object.parent;
+        if (object?.userData.selection) {
+          onSelect(object.userData.selection as Selection);
+          return;
+        }
+      }
+      onSelect(null);
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (!walkRef.current.active) return;
+      event.preventDefault();
+      const yaw = walkRef.current.yaw * Math.PI / 180;
+      const step = -event.deltaY * 0.003;
+      walkRef.current.x += Math.sin(yaw) * step;
+      walkRef.current.y += Math.cos(yaw) * step;
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      if (!walkRef.current.active) return;
+      const step = event.shiftKey ? 0.5 : 0.15;
+      const yaw = walkRef.current.yaw * Math.PI / 180;
+      const forward = { x: Math.sin(yaw), y: Math.cos(yaw) };
+      const right = { x: Math.cos(yaw), y: -Math.sin(yaw) };
+      if (event.code === 'KeyW') { event.preventDefault(); walkRef.current.x += forward.x * step; walkRef.current.y += forward.y * step; }
+      else if (event.code === 'KeyS') { event.preventDefault(); walkRef.current.x -= forward.x * step; walkRef.current.y -= forward.y * step; }
+      else if (event.code === 'KeyA') { event.preventDefault(); walkRef.current.x -= right.x * step; walkRef.current.y -= right.y * step; }
+      else if (event.code === 'KeyD') { event.preventDefault(); walkRef.current.x += right.x * step; walkRef.current.y += right.y * step; }
+      else if (event.key === 'Escape') setWalkMode(false);
+    };
+    dom.addEventListener('pointerdown', onDown);
+    dom.addEventListener('pointermove', onMove);
+    dom.addEventListener('pointerup', onUp);
+    dom.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKey);
+
+    let frame = 0;
+    const loop = () => {
+      frame = requestAnimationFrame(loop);
+      const walk = walkRef.current;
+      controls.enabled = !walk.active;
+      if (walk.active) {
+        camera.position.set(walk.x, 1.6, walk.y);
+        const yaw = walk.yaw * Math.PI / 180;
+        const pitch = walk.pitch * Math.PI / 180;
+        camera.lookAt(
+          walk.x + Math.sin(yaw) * Math.cos(pitch),
+          1.6 - Math.sin(pitch),
+          walk.y + Math.cos(yaw) * Math.cos(pitch),
+        );
+      } else {
+        controls.update();
+      }
+      // «Кукольный домик»: ближние к камере стены срезаются, мебель видна.
+      for (const entry of wallGroupsRef.current) {
+        const dx = camera.position.x - entry.cx;
+        const dz = camera.position.z - entry.cy;
+        const length = Math.hypot(dx, dz) || 1;
+        const facing = (entry.nx * dx + entry.ny * dz) / length;
+        const cut = scene3dRef.current.cutaway;
+        entry.group.scale.y = cut > 0 && facing > 0.2
+          ? (entry.kind === 'ext' ? Math.max(0.2, 1 - cut / 100) : 0.15)
+          : 1;
+      }
+      renderer.render(scene, camera);
+    };
+    loop();
+
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
-      if (animationFrame) cancelAnimationFrame(animationFrame);
+      dom.removeEventListener('pointerdown', onDown);
+      dom.removeEventListener('pointermove', onMove);
+      dom.removeEventListener('pointerup', onUp);
+      dom.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKey);
+      controls.dispose();
+      renderer.dispose();
+      container.removeChild(renderer.domElement);
+      rendererRef.current = null;
+      sceneRef.current = null;
+      cameraRef.current = null;
+      controlsRef.current = null;
+      worldRef.current = null;
     };
-  }, [bounds, camera, circuits, floor, heatmap, rooms, routeHeight, selected, scene3d]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>) {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    gestureRef.current = {
-      x: event.clientX,
-      y: event.clientY,
-      camera,
-      moved: false,
-      pan: event.shiftKey || event.button === 1,
-    };
-  }
+  // Начальная позиция камеры при смене этажа / сбросе настроек.
+  useEffect(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    const span = Math.max(bounds.width, bounds.height, 5);
+    const distance = (span * 1.5) / (scene3d.scale / 100);
+    const azimuth = scene3d.rotation * Math.PI / 180;
+    const polar = (90 - scene3d.tilt) * Math.PI / 180;
+    controls.target.set(center.x, 0.8, center.y);
+    camera.position.set(
+      center.x + distance * Math.sin(polar) * Math.sin(azimuth),
+      0.8 + distance * Math.cos(polar),
+      center.y + distance * Math.sin(polar) * Math.cos(azimuth),
+    );
+    walkRef.current.x = center.x;
+    walkRef.current.y = center.y;
+    walkRef.current.yaw = scene3d.rotation;
+    controls.update();
+  }, [bounds, center, floor.id, scene3d.scale, scene3d.rotation, scene3d.tilt]);
 
-  function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
-    const gesture = gestureRef.current;
-    if (!gesture) return;
-    const dx = event.clientX - gesture.x;
-    const dy = event.clientY - gesture.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) gesture.moved = true;
-    if (!gesture.moved) return;
-    if (gesture.pan) {
-      const canvas = canvasRef.current;
-      const span = Math.max(bounds.width, bounds.height, 5);
-      const scale = Math.min((canvas?.clientWidth ?? 1) / (span + 2.5), (canvas?.clientHeight ?? 1) / (span * 0.95 + 2.5)) * 0.92 * gesture.camera.zoom;
-      const angle = gesture.camera.rotation * Math.PI / 180;
-      const worldX = (dx * Math.cos(angle) - dy * Math.sin(angle)) / Math.max(scale, 1);
-      const worldY = (dx * Math.sin(angle) + dy * Math.cos(angle)) / Math.max(scale, 1);
-      setCamera({
-        ...gesture.camera,
-        center: { x: gesture.camera.center.x - worldX, y: gesture.camera.center.y + worldY },
-        floorId: floor.id,
+  // Тени / качество из настроек.
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    renderer.shadowMap.enabled = scene3d.shadows;
+    renderer.setPixelRatio(scene3d.quality === 'fast' ? 1 : Math.min(2, window.devicePixelRatio || 1));
+  }, [scene3d.shadows, scene3d.quality]);
+
+  // Пересборка meshes сцены при изменении плана/настроек/выделения.
+  useEffect(() => {
+    const world = worldRef.current;
+    if (!world) return;
+    while (world.children.length) {
+      const child = world.children[0];
+      world.remove(child);
+      child.traverse(object => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(material)) material.forEach(entry => entry.dispose());
+        else material?.dispose();
       });
-      return;
     }
-    const newRotation = gesture.camera.rotation + dx * 0.45;
-    const newTilt = Math.max(25, Math.min(78, gesture.camera.tilt - dy * 0.3));
-    setCamera({
-      ...gesture.camera,
-      rotation: newRotation,
-      tilt: newTilt,
-      floorId: floor.id,
-    });
-    // Синхронизируем обратно в settings
-    onUpdateSetting('scene3d.rotation', Math.round(newRotation));
-    onUpdateSetting('scene3d.tilt', Math.round(newTilt));
-  }
+    wallGroupsRef.current = [];
+    const pick = (object: THREE.Object3D, selection: Exclude<Selection, null>) => {
+      object.userData.selection = selection;
+    };
 
-  function handlePointerUp(event: React.PointerEvent<HTMLCanvasElement>) {
-    const gesture = gestureRef.current;
-    if (!gesture) return;
-    if (!gesture.moved) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      const hit = [...hitsRef.current]
-        .filter(candidate => Math.hypot(candidate.x - x, candidate.y - y) <= candidate.radius)
-        .sort((left, right) => right.depth - left.depth)[0];
-      onSelect(hit?.selection ?? null);
+    // Пол
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(bounds.width + 2, bounds.height + 2),
+      new THREE.MeshStandardMaterial({ color: colors.floor, roughness: 1 }),
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.set(center.x, -0.02, center.y);
+    floorMesh.receiveShadow = true;
+    world.add(floorMesh);
+
+    if (scene3d.grid) {
+      const grid = new THREE.GridHelper(Math.max(bounds.width, bounds.height) + 2, Math.round(Math.max(bounds.width, bounds.height) + 2), 0x34445a, 0x243247);
+      grid.position.set(center.x, 0.0, center.y);
+      (grid.material as THREE.Material).transparent = true;
+      (grid.material as THREE.Material).opacity = 0.35;
+      world.add(grid);
     }
-    gestureRef.current = null;
-  }
 
-  function handleWheel(event: React.WheelEvent<HTMLCanvasElement>) {
-    event.preventDefault();
-    const newZoom = Math.min(4, Math.max(0.35, camera.zoom * Math.exp(-event.deltaY * 0.001)));
-    setCamera({
-      ...camera,
-      zoom: newZoom,
-      floorId: floor.id,
-    });
-    onUpdateSetting('scene3d.scale', Math.round(newZoom * 100));
+    // Стены с митрованными стыками и проёмами (буфер глубины сам разруливает порядок).
+    for (const wall of floor.walls) {
+      const frame = wallFrame(wall);
+      const middle = wallFrameAt(wall, frame.length / 2);
+      const group = new THREE.Group();
+      const wallOpenings = floor.openings
+        .filter(opening => opening.wallId === wall.id)
+        .map(opening => ({
+          opening,
+          start: Math.max(0, opening.offset - opening.width / 2),
+          end: Math.min(frame.length, opening.offset + opening.width / 2),
+        }))
+        .filter(entry => entry.end > entry.start);
+      const materialColors: Record<string, string> = {
+        concrete: colors.exterior, brick: '#a26d61', block: '#9eacbd',
+        gypsum: colors.interior, wood: '#a8753d', glass: colors.glass, other: colors.interior,
+      };
+      const wallColor = wall.material ? materialColors[wall.material] ?? colors.interior : wall.kind === 'ext' ? colors.exterior : colors.interior;
+      const material = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.9, wireframe: scene3d.wireframe });
+      const segments = wallRenderSegments(wall, floor.walls, wallOpenings.flatMap(entry => [entry.start, entry.end]), 1.2);
+      for (const segment of segments) {
+        const midpoint = (segment.from + segment.to) / 2;
+        const active = wallOpenings.find(entry => midpoint > entry.start && midpoint < entry.end)?.opening;
+        const add = (bottom: number, top: number) => {
+          if (top - bottom <= 0.005) return;
+          const mesh = new THREE.Mesh(extrudePlan(segment.polygon, bottom, top), material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          pick(mesh, { kind: 'wall', id: wall.id });
+          group.add(mesh);
+        };
+        if (!active) {
+          add(0, scene3d.wallHeight);
+        } else {
+          const openingTop = Math.min(scene3d.wallHeight, active.sill + active.height);
+          const sill = active.type === 'window' ? Math.min(scene3d.wallHeight, active.sill) : 0;
+          add(0, sill);
+          add(openingTop, scene3d.wallHeight);
+          if (active.type === 'window' || active.type === 'glass') {
+            const glass = new THREE.Mesh(
+              extrudePlan(segment.polygon, sill, openingTop),
+              new THREE.MeshStandardMaterial({ color: colors.glass, transparent: true, opacity: 0.35, roughness: 0.2 }),
+            );
+            pick(glass, { kind: 'opening', id: active.id });
+            group.add(glass);
+          }
+        }
+      }
+      world.add(group);
+      const midPoint = wallPointAt(wall, frame.length / 2);
+      wallGroupsRef.current.push({ group, nx: middle.nx, ny: middle.ny, kind: wall.kind, cx: midPoint.x, cy: midPoint.y });
+    }
+
+    // Мебель
+    if (scene3d.furniture) {
+      for (const item of floor.items) {
+        const group = new THREE.Group();
+        group.position.set(item.x + item.w / 2, 0, item.y + item.h / 2);
+        group.rotation.y = -item.rot * Math.PI / 180;
+        const baseColor = item.color ?? itemColor(item.kind);
+        const addBox = (x: number, y: number, w: number, d: number, z0: number, z1: number, color: string) => {
+          const height = Math.max(0.01, z1 - z0);
+          const geometry = roundKinds.has(item.kind)
+            ? new THREE.CylinderGeometry(w / 2, w / 2, height, 24)
+            : new THREE.BoxGeometry(w, height, d);
+          const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.7, wireframe: scene3d.wireframe }));
+          if (roundKinds.has(item.kind)) mesh.scale.z = d / Math.max(0.01, w);
+          mesh.position.set(x + w / 2 - item.w / 2, z0 + height / 2, y + d / 2 - item.h / 2);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          pick(mesh, { kind: 'item', id: item.id });
+          group.add(mesh);
+        };
+        if (item.kind === 'module') {
+          const module = normalizeCabinetModule(item.module);
+          if (module) {
+            for (const part of buildCabinetParts(module)) addBox(part.x, part.y, part.w, part.d, part.z0, part.z1, part.color);
+          }
+        } else if (item.poly && item.poly.length >= 3) {
+          const mesh = new THREE.Mesh(
+            extrudePlan(itemPolygon(item), item.z0, Math.max(item.z0 + 0.03, item.z1)),
+            new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.7 }),
+          );
+          mesh.position.set(-item.w / 2, 0, -item.h / 2);
+          mesh.castShadow = true;
+          pick(mesh, { kind: 'item', id: item.id });
+          group.add(mesh);
+        } else {
+          for (const part of buildItemParts(item, baseColor)) addBox(part.x, part.y, part.w, part.d, part.z0, part.z1, part.color);
+        }
+        if (selected?.kind === 'item' && selected.id === item.id) {
+          const box = new THREE.BoxHelper(group, new THREE.Color(colors.selected));
+          world.add(box);
+        }
+        world.add(group);
+      }
+    }
+
+    // Инженерные трассы и узлы
+    const addLine = (points: Array<Pt & { z: number }>, color: string, dashed = false) => {
+      if (points.length < 2) return;
+      const geometry = new THREE.BufferGeometry().setFromPoints(points.map(point => new THREE.Vector3(point.x, point.z, point.y)));
+      const material = dashed
+        ? new THREE.LineDashedMaterial({ color, dashSize: 0.12, gapSize: 0.08 })
+        : new THREE.LineBasicMaterial({ color });
+      const line = new THREE.Line(geometry, material);
+      if (dashed) line.computeLineDistances();
+      world.add(line);
+    };
+    const trunkHeight = (trunkId: string) => {
+      const trunk = floor.trunks.find(candidate => candidate.id === trunkId);
+      if (!trunk) return routeHeight - 0.08;
+      return typeof trunk.level === 'number' ? trunk.level
+        : trunk.level === 'ceil' ? routeHeight - 0.08
+          : trunk.level === 'wall' ? routeHeight * 0.68 : 0.12;
+    };
+    if (scene3d.electrical) {
+      for (const link of floor.links) {
+        const start = floor.nodes.find(node => node.id === link.fromId);
+        const end = floor.nodes.find(node => node.id === link.toId);
+        if (!start || !end) continue;
+        const color = linkColor(circuits.find(candidate => candidate.id === link.circuitId)?.kind, link.role);
+        const tap = findTrunkTap(end, end.id, 'elec', floor.trunks);
+        const points = tap
+          ? [{ x: end.x, y: end.y, z: end.h }, { ...tap.point, z: trunkHeight(tap.trunkId) }]
+          : [{ x: start.x, y: start.y, z: start.h }, ...link.waypoints.map(point => ({ ...point, z: Math.max(start.h, end.h, 2.1) })), { x: end.x, y: end.y, z: end.h }];
+        addLine(points, color);
+      }
+      for (const node of floor.nodes) {
+        const color = node.kind === 'panel' ? '#ffac57' : node.kind === 'jbox' ? '#a777ff' : '#5d8fff';
+        const mesh = new THREE.Mesh(
+          node.kind === 'panel' || node.kind === 'jbox' ? new THREE.BoxGeometry(0.12, 0.12, 0.12) : new THREE.SphereGeometry(0.06, 12, 12),
+          new THREE.MeshBasicMaterial({ color }),
+        );
+        mesh.position.set(node.x, node.h, node.y);
+        pick(mesh, { kind: 'node', id: node.id });
+        world.add(mesh);
+      }
+    }
+    if (scene3d.water || scene3d.drain) {
+      for (const node of floor.waterNodes) {
+        const tap = findTrunkTap(node, node.id, 'water', floor.trunks);
+        const route = tap
+          ? [{ x: node.x, y: node.y, z: node.h }, { ...tap.point, z: trunkHeight(tap.trunkId) }]
+          : [{ ...floor.collector, z: floor.collector.h }, { x: node.x, y: node.y, z: node.h }];
+        if (scene3d.water && node.cold) addLine(route, colors.water);
+        if (scene3d.water && node.hot) addLine(route, colors.hotWater, true);
+        if (scene3d.drain && node.drainDia > 0) addLine([{ x: node.x, y: node.y, z: node.h }, { ...floor.riser, z: 0.05 }], colors.drain, true);
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), new THREE.MeshBasicMaterial({ color: colors.water }));
+        mesh.position.set(node.x, node.h, node.y);
+        pick(mesh, { kind: 'water', id: node.id });
+        world.add(mesh);
+      }
+    }
+    if (scene3d.ventilation) {
+      for (const shaft of floor.shafts) {
+        const size = Math.max(0.18, Math.sqrt(shaft.area));
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, routeHeight, size), new THREE.MeshStandardMaterial({ color: colors.shaft, roughness: 0.6 }));
+        mesh.position.set(shaft.x, routeHeight / 2, shaft.y);
+        mesh.castShadow = true;
+        pick(mesh, { kind: 'shaft', id: shaft.id });
+        world.add(mesh);
+      }
+      for (const node of floor.ventNodes) {
+        const shaft = node.shaftId ? floor.shafts.find(candidate => candidate.id === node.shaftId) : undefined;
+        if (shaft) addLine([{ x: node.x, y: node.y, z: node.h }, { x: shaft.x, y: shaft.y, z: node.h }, { x: shaft.x, y: shaft.y, z: 0.05 }], colors.ventilation);
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 12), new THREE.MeshBasicMaterial({ color: colors.ventilation }));
+        mesh.position.set(node.x, node.h, node.y);
+        pick(mesh, { kind: 'vent', id: node.id });
+        world.add(mesh);
+      }
+    }
+    for (const trunk of floor.trunks) {
+      if (trunk.waypoints.length < 2) continue;
+      if (trunk.system === 'elec' && !scene3d.electrical) continue;
+      if (trunk.system === 'water' && !scene3d.water) continue;
+      if (trunk.system === 'drain' && !scene3d.drain) continue;
+      if (trunk.system === 'vent' && !scene3d.ventilation) continue;
+      const color = trunk.system === 'water' ? colors.water : trunk.system === 'vent' ? colors.ventilation : colors.electrical;
+      addLine(trunk.waypoints.map(point => ({ ...point, z: trunkHeight(trunk.id) })), color);
+    }
+
+    // Подписи помещений
+    if (scene3d.dimensions) {
+      for (const room of rooms) {
+        const sprite = labelSprite(room.name, `${room.bbox.w.toFixed(2)} × ${room.bbox.h.toFixed(2)} м · ${room.area.toFixed(1)} м²`);
+        sprite.position.set(room.centroid.x, 0.05, room.centroid.y);
+        world.add(sprite);
+      }
+    }
+  }, [floor, circuits, scene3d, routeHeight, selected, rooms, bounds, center]);
+
+  function setView(preset: 'top' | 'iso') {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    setWalkMode(false);
+    const span = Math.max(bounds.width, bounds.height, 5);
+    const distance = (span * 1.5) / (scene3d.scale / 100);
+    controls.target.set(center.x, 0.8, center.y);
+    if (preset === 'top') {
+      camera.position.set(center.x, distance, center.y + 0.01);
+    } else {
+      const azimuth = scene3d.rotation * Math.PI / 180;
+      const polar = (90 - scene3d.tilt) * Math.PI / 180;
+      camera.position.set(
+        center.x + distance * Math.sin(polar) * Math.sin(azimuth),
+        0.8 + distance * Math.cos(polar),
+        center.y + distance * Math.sin(polar) * Math.cos(azimuth),
+      );
+    }
+    controls.update();
   }
 
   return (
     <div className="plan-3d-editor">
       <div className="plan-3d-toolbar">
+        <button
+          type="button"
+          aria-pressed={walkMode}
+          title="Переключить орбиту и прогулку по помещениям от первого лица"
+          onClick={() => setWalkMode(current => !current)}
+        >{walkMode ? '🚶 Прогулка' : '🛰 Орбита'}</button>
+        <button type="button" title="Вид сверху (план)" onClick={() => setView('top')}>Сверху</button>
+        <button type="button" title="Изометрический вид 3/4" onClick={() => setView('iso')}>3/4</button>
         <span>
-          Масштаб {scene3d.scale}% · Поворот {scene3d.rotation}° · Наклон {scene3d.tilt}° · Высота стен {scene3d.wallHeight.toFixed(2)} м
+          {walkMode
+            ? 'WASD — шаг · Shift — быстрее · тяга — обзор · Shift+тяга — шаг · колесо — вперёд/назад · Esc — орбита'
+            : `Масштаб ${scene3d.scale}% · Поворот ${scene3d.rotation}° · Наклон ${scene3d.tilt}° · Высота стен ${scene3d.wallHeight.toFixed(2)} м`}
         </span>
-        <span>Перетаскивание — орбита · Shift + перетаскивание — панорама · колесо — масштаб</span>
+        <span>{walkMode ? 'Клик — выбор объекта' : 'Тяга — орбита · Shift+тяга / ПКМ — панорама · колесо — масштаб'}</span>
       </div>
-      <canvas
-        ref={canvasRef}
-        className="plan-3d-canvas"
-        aria-label={`Изометрическая 3D-модель: ${floor.name}`}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={() => { gestureRef.current = null; }}
-        onWheel={handleWheel}
-        onContextMenu={event => event.preventDefault()}
-      />
+      <div ref={containerRef} className="plan-3d-canvas" aria-label={`3D-модель: ${floor.name}`} />
       <div className="plan-footer">
         {selected ? <span>Выбран объект · детализация и перемещение доступны в плане 2D</span> : <span>Перетаскивайте для вращения модели · кликните объект для выбора</span>}
       </div>

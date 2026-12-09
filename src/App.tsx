@@ -491,11 +491,13 @@ export default function App() {
         }
         return;
       }
-      const toolByCode: Record<string, Tool> = { KeyV: 'select', KeyW: 'wall', KeyR: 'room', KeyC: 'poly', KeyX: 'delete', KeyM: 'measure' };
-      const nextTool = toolByCode[event.code];
-      if (nextTool) {
-        setTool(nextTool);
-        return;
+      if (planView !== '3d') {
+        const toolByCode: Record<string, Tool> = { KeyV: 'select', KeyW: 'wall', KeyR: 'room', KeyC: 'poly', KeyX: 'delete', KeyM: 'measure' };
+        const nextTool = toolByCode[event.code];
+        if (nextTool) {
+          setTool(nextTool);
+          return;
+        }
       }
       if (event.code === 'Digit1') setPlanView('2d');
       else if (event.code === 'Digit2') {
@@ -505,7 +507,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement, gridStep, placementOptions]);
+  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement, gridStep, placementOptions, planView]);
 
   async function importFile(file?: File) {
     if (!file) return;

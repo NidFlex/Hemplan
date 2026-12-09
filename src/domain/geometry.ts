@@ -114,7 +114,7 @@ export function wallPolygon(wall: Wall): Pt[] {
   return [...positive, ...negative];
 }
 
-function wallRenderPolygon(wall: Wall, walls: Wall[]): Pt[] {
+function wallRenderOutline(wall: Wall, walls: Wall[]): { positive: Pt[]; negative: Pt[]; distances: number[] } {
   const half = wall.thickness / 2;
   const endpointMiter = (atStart: boolean) => {
     const point = atStart ? wall.a : wall.b;
@@ -205,13 +205,64 @@ function wallRenderPolygon(wall: Wall, walls: Wall[]): Pt[] {
     const frame = wallFrameAt(wall, sample.distance);
     return { x: sample.point.x + frame.nx * half, y: sample.point.y + frame.ny * half };
   });
-  const negative = samples.slice().reverse().map((sample, index) => {
-    if (index === 0 && endMiter) return endMiter.negative;
-    if (index === samples.length - 1 && startMiter) return startMiter.negative;
+  const negative = samples.map((sample, index) => {
+    if (index === 0 && startMiter) return startMiter.negative;
+    if (index === samples.length - 1 && endMiter) return endMiter.negative;
     const frame = wallFrameAt(wall, sample.distance);
     return { x: sample.point.x - frame.nx * half, y: sample.point.y - frame.ny * half };
   });
-  return [...positive, ...negative];
+  return { positive, negative, distances: samples.map(sample => sample.distance) };
+}
+
+function wallRenderPolygon(wall: Wall, walls: Wall[]): Pt[] {
+  const { positive, negative } = wallRenderOutline(wall, walls);
+  return [...positive, ...negative.slice().reverse()];
+}
+
+// Сегменты стены с теми же стыками (митры/удлинения), что и в 2D-контуре:
+// концы не «голая» ось, а продлённая до соседних стен геометрия. Контур
+// считается один раз на стену, сегменты интерполируются по нему.
+export function wallRenderSegments(
+  wall: Wall,
+  walls: Wall[],
+  cuts: number[] = [],
+  maxStep = 0.6,
+): Array<{ from: number; to: number; polygon: Pt[] }> {
+  const { positive, negative, distances } = wallRenderOutline(wall, walls);
+  const at = (polyline: Pt[], distance: number): Pt => {
+    if (distance <= distances[0]) return polyline[0];
+    if (distance >= distances[distances.length - 1]) return polyline[polyline.length - 1];
+    for (let index = 0; index < distances.length - 1; index++) {
+      if (distance >= distances[index] && distance <= distances[index + 1]) {
+        const span = Math.max(1e-9, distances[index + 1] - distances[index]);
+        const t = (distance - distances[index]) / span;
+        return {
+          x: polyline[index].x + (polyline[index + 1].x - polyline[index].x) * t,
+          y: polyline[index].y + (polyline[index + 1].y - polyline[index].y) * t,
+        };
+      }
+    }
+    return polyline[polyline.length - 1];
+  };
+  const length = wallFrame(wall).length;
+  const boundaries = [...new Set([0, length, ...cuts])].sort((a, b) => a - b);
+  const segments: Array<{ from: number; to: number; polygon: Pt[] }> = [];
+  for (let index = 0; index < boundaries.length - 1; index++) {
+    const start = boundaries[index];
+    const end = boundaries[index + 1];
+    if (end - start < 0.005) continue;
+    const steps = Math.max(1, Math.ceil((end - start) / maxStep));
+    for (let step = 0; step < steps; step++) {
+      const from = start + (end - start) * step / steps;
+      const to = start + (end - start) * (step + 1) / steps;
+      segments.push({
+        from,
+        to,
+        polygon: [at(positive, from), at(positive, to), at(negative, to), at(negative, from)],
+      });
+    }
+  }
+  return segments;
 }
 
 export type WallRenderGeometry = { polygon: Pt[]; outlinePath: string };

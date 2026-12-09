@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
 import { buildRooms, clampOpeningOffset, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
 import { shade } from '../domain/color';
@@ -43,7 +43,7 @@ type Gesture =
   | { kind: 'pan'; x: number; y: number; centerX: number; centerY: number }
   | { kind: 'move-wall'; id: string; start: Pt; origin: Wall; originWalls: Wall[] }
   | { kind: 'wall-endpoint'; id: string; end: 'a' | 'b'; start: Pt; originWalls: Wall[] }
-  | { kind: 'move-item'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-item'; id: string; start: Pt; origin: Pt; clientStart: { x: number; y: number }; moved: boolean }
   | { kind: 'move-opening'; id: string; grabOffset: number }
   | { kind: 'resize-item'; id: string; corner: number; start: Pt; origin: { x: number; y: number; w: number; h: number; rot: number } }
   | { kind: 'move-node'; id: string; start: Pt; origin: Pt }
@@ -395,6 +395,17 @@ export default function Plan2D({
   const [placementRotationState, setPlacementRotationState] = useState<{ entryId: string | null; degrees: number }>({ entryId: null, degrees: 0 });
   const placementRotation = placement?.id === placementRotationState.entryId ? placementRotationState.degrees : 0;
   const [placePointer, setPlacePointer] = useState<Pt | null>(null);
+  const [popupSize, setPopupSize] = useState({ w: 240, h: 320 });
+  // Реальный размер панели объекта: позиционируем по фактическим габаритам,
+  // а не по максимальным, чтобы панель точнее помещалась рядом с объектом.
+  useLayoutEffect(() => {
+    const el = svgRef.current?.parentElement?.querySelector<HTMLElement>('.object-popup');
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
+    setPopupSize(prev => (prev.w === w && prev.h === h ? prev : { w, h }));
+  }, [selected, tool, interacting, floor]);
 
   const placementGhost = useMemo(() => {
     if (tool !== 'place' || !placement || !placePointer) return null;
@@ -1002,7 +1013,7 @@ export default function Plan2D({
       const item = floor.items.find(candidate => candidate.id === id);
       if (item && !item.locked) {
         setPlacementMessage('');
-        gestureRef.current = { kind: 'move-item', id, start: point, origin: { x: item.x, y: item.y } };
+        gestureRef.current = { kind: 'move-item', id, start: point, origin: { x: item.x, y: item.y }, clientStart: { x: event.clientX, y: event.clientY }, moved: false };
       }
     } else if (kind === 'wall') {
       const wall = floor.walls.find(candidate => candidate.id === id);
@@ -1177,12 +1188,19 @@ export default function Plan2D({
       const dy = point.y - gesture.start.y;
       const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
       const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
-      const rawW = gesture.corner === 0 || gesture.corner === 3 ? origin.w - lx : origin.w + lx;
-      const rawH = gesture.corner === 0 || gesture.corner === 1 ? origin.h - ly : origin.h + ly;
+      // 0–3 — углы, 4–7 — середины сторон (верх/право/низ/лево):
+      // стороны тянут только один габарит, круглые предметы растягиваются в овал.
+      const corner = gesture.corner;
+      const isLeft = corner === 0 || corner === 3 || corner === 7;
+      const isRight = corner === 1 || corner === 2 || corner === 5;
+      const isTop = corner === 0 || corner === 1 || corner === 4;
+      const isBottom = corner === 2 || corner === 3 || corner === 6;
+      const rawW = isLeft ? origin.w - lx : isRight ? origin.w + lx : origin.w;
+      const rawH = isTop ? origin.h - ly : isBottom ? origin.h + ly : origin.h;
       const w = Math.max(0.1, rawW);
       const h = Math.max(0.1, rawH);
-      const sx = gesture.corner === 0 || gesture.corner === 3 ? origin.w - w : 0;
-      const sy = gesture.corner === 0 || gesture.corner === 1 ? origin.h - h : 0;
+      const sx = isLeft ? origin.w - w : 0;
+      const sy = isTop ? origin.h - h : 0;
       const cos = Math.cos(origin.rot * Math.PI / 180);
       const sin = Math.sin(origin.rot * Math.PI / 180);
       onChange(current => ({
@@ -1197,6 +1215,11 @@ export default function Plan2D({
     const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
     const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
     if (gesture.kind === 'move-item') {
+      // Клик без.drag не должен двигать объект (в т.ч. магнитом к стене).
+      if (!gesture.moved) {
+        if (Math.hypot(event.clientX - gesture.clientStart.x, event.clientY - gesture.clientStart.y) < 4) return;
+        gesture.moved = true;
+      }
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
       const result = resolveItemMove(floor, item, { x, y }, placementOptions);
@@ -1340,6 +1363,7 @@ export default function Plan2D({
       return;
     }
     if (gesture.kind === 'move-item') {
+      if (!gesture.moved) return;
       const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
       const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
       const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
@@ -1616,29 +1640,68 @@ export default function Plan2D({
     onNotify?.(`Дубликат: ${copy.label}`);
   }
 
-  let menuCenter: { x: number; y: number; title: string } | null = null;
+  // Габариты выделенного объекта в мировых координатах — панель встаёт рядом,
+  // а не поверх объекта.
+  let menuBounds: { x: number; y: number; w: number; h: number } | null = null;
   if (selected && tool === 'select' && !interacting) {
+    const pointBounds = (point: Pt) => ({ x: point.x - 0.15, y: point.y - 0.15, w: 0.3, h: 0.3 });
     if (selectedOpening) {
       const wall = floor.walls.find(candidate => candidate.id === selectedOpening.wallId);
-      if (wall) menuCenter = { ...openingCenter(wall, selectedOpening), title: selectedOpening.label || selectedOpening.type };
+      if (wall) {
+        const [start, end] = openingEndpoints(wall, selectedOpening);
+        const swing = openingSwing(wall, selectedOpening);
+        menuBounds = polyBounds([start, end, swing.hinge, swing.jamb, swing.leaf]);
+      }
     } else if (selectedWall) {
-      const middle = wallPointAt(selectedWall, wallFrame(selectedWall).length / 2);
-      menuCenter = { ...middle, title: selectedWall.kind };
-    } else if (selectedItem) menuCenter = { x: selectedItem.x + selectedItem.w / 2, y: selectedItem.y + selectedItem.h / 2, title: selectedItem.label };
-    else if (selectedNode) menuCenter = { x: selectedNode.x, y: selectedNode.y, title: selectedNode.label };
-    else if (selectedWaterNode) menuCenter = { x: selectedWaterNode.x, y: selectedWaterNode.y, title: selectedWaterNode.note || 'Точка воды' };
-    else if (selectedVentNode) menuCenter = { x: selectedVentNode.x, y: selectedVentNode.y, title: selectedVentNode.note || 'Узел вентиляции' };
-    else if (selectedShaft) menuCenter = { x: selectedShaft.x, y: selectedShaft.y, title: selectedShaft.label };
+      menuBounds = polyBounds(wallPolygon(selectedWall));
+    } else if (selectedItem) {
+      menuBounds = polyBounds(rectPolygon(selectedItem));
+    } else if (selectedNode) menuBounds = pointBounds(selectedNode);
+    else if (selectedWaterNode) menuBounds = pointBounds(selectedWaterNode);
+    else if (selectedVentNode) menuBounds = pointBounds(selectedVentNode);
+    else if (selectedShaft) menuBounds = pointBounds(selectedShaft);
     else if (selectedTrunk && selectedTrunk.waypoints.length) {
-      const middle = selectedTrunk.waypoints[Math.floor(selectedTrunk.waypoints.length / 2)];
-      menuCenter = { x: middle.x, y: middle.y, title: selectedTrunk.label };
+      menuBounds = polyBounds(selectedTrunk.waypoints);
     }
   }
   const svgRect = svgRef.current?.getBoundingClientRect();
-  const menuPosition = menuCenter && svgRect ? {
-    left: Math.max(8, Math.min(((menuCenter.x - view.x) / view.w) * svgRect.width + 16, svgRect.width - 250)),
-    top: Math.max(8, Math.min(((menuCenter.y - view.y) / view.h) * svgRect.height - 10, svgRect.height - 330)),
-  } : null;
+  const menuPosition = (() => {
+    if (!menuBounds || !svgRect) return null;
+    const POPUP_W = popupSize.w;
+    const POPUP_H = popupSize.h;
+    const GAP = 12;
+    const MARGIN = 8;
+    const sx = ((menuBounds.x - view.x) / view.w) * svgRect.width;
+    const sy = ((menuBounds.y - view.y) / view.h) * svgRect.height;
+    const sw = (menuBounds.w / view.w) * svgRect.width;
+    const sh = (menuBounds.h / view.h) * svgRect.height;
+    const centerY = sy + sh / 2 - POPUP_H / 2;
+    const centerX = sx + sw / 2 - POPUP_W / 2;
+    // Четыре стороны без зажима: такая панель НИКОГДА не перекрывает объект
+    // (она целиком за пределами его габаритов). Из них выбираем сторону с
+    // наименьшим выходом за пределы холста — объект и его ручки всегда доступны.
+    const candidates = [
+      { left: sx + sw + GAP, top: centerY },
+      { left: sx - GAP - POPUP_W, top: centerY },
+      { left: centerX, top: sy + sh + GAP },
+      { left: centerX, top: sy - GAP - POPUP_H },
+    ];
+    const overflow = (pos: { left: number; top: number }) =>
+      Math.max(0, MARGIN - pos.left)
+      + Math.max(0, pos.left + POPUP_W - (svgRect.width - MARGIN))
+      + Math.max(0, MARGIN - pos.top)
+      + Math.max(0, pos.top + POPUP_H - (svgRect.height - MARGIN));
+    let best = candidates[0];
+    let bestScore = overflow(best);
+    for (const candidate of candidates.slice(1)) {
+      const value = overflow(candidate);
+      if (value < bestScore) {
+        best = candidate;
+        bestScore = value;
+      }
+    }
+    return best;
+  })();
   const wallDrawingMetrics = drawingPreview ? {
     dx: drawingPreview.end.x - drawingPreview.start.x,
     dy: drawingPreview.end.y - drawingPreview.start.y,
@@ -2169,19 +2232,27 @@ export default function Plan2D({
                 {legendVisibility.conflicts && clashIds.has(item.id) && (
                   <rect x="-0.02" y="-0.02" width={item.w + 0.04} height={item.h + 0.04} fill="#ff3d8a" fillOpacity=".16" stroke="#ff3d8a" strokeWidth="0.03" pointerEvents="none" />
                 )}
-                {isSelected && tool === 'select' && !item.locked && ([0, 1, 2, 3] as const).map(corner => (
-                  <rect
-                    key={corner}
-                    data-resize-corner={corner}
-                    x={(corner === 1 || corner === 2 ? item.w : 0) - 0.05}
-                    y={(corner === 2 || corner === 3 ? item.h : 0) - 0.05}
-                    width="0.1"
-                    height="0.1"
-                    fill="#101825"
-                    stroke={colors.itemSelected}
-                    strokeWidth="0.025"
-                  />
-                ))}
+                {isSelected && tool === 'select' && !item.locked && ([0, 1, 2, 3, 4, 5, 6, 7] as const).map(corner => {
+                  const hx = corner === 1 || corner === 2 || corner === 5 ? item.w
+                    : corner === 4 || corner === 6 ? item.w / 2 : 0;
+                  const hy = corner === 2 || corner === 3 || corner === 6 ? item.h
+                    : corner === 5 || corner === 7 ? item.h / 2 : 0;
+                  const isEdge = corner >= 4;
+                  return (
+                    <rect
+                      key={corner}
+                      data-resize-corner={corner}
+                      x={hx - 0.05}
+                      y={hy - 0.05}
+                      width="0.1"
+                      height="0.1"
+                      rx={isEdge ? 0.05 : 0}
+                      fill="#101825"
+                      stroke={colors.itemSelected}
+                      strokeWidth="0.025"
+                    />
+                  );
+                })}
               </g>
             </g>
           );
