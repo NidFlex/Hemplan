@@ -18,7 +18,7 @@ describe('placement physics', () => {
     const crossWall: Wall = {
       id: 'cross-wall', a: { x: 0, y: 1.5 }, b: { x: 4, y: 1.5 }, thickness: 0.12, kind: 'int', height: 2.7,
     };
-    const result = resolveItemMove(floor([wall, crossWall], [sofa]), sofa, { x: -0.3, y: 1.2 }, { magnet: false });
+    const result = resolveItemMove(floor([wall, crossWall], [sofa]), sofa, { x: -0.3, y: 1.2 }, { magnet: false, blockCollisions: true });
 
     expect(result.ok).toBe(false);
     expect(result).toMatchObject({ x: 1, y: 0.7, rot: 0 });
@@ -38,8 +38,8 @@ describe('placement physics', () => {
     const sofa = item('sofa');
     const mounted = item('mounted', { kind: 'mw', x: 2, z0: 1.15, z1: 1.5 });
     const sameLevel = item('other', { x: 2 });
-    const raised = resolveItemMove(floor([], [sofa, mounted]), sofa, { x: 2, y: 1 }, { magnet: false });
-    const overlapping = resolveItemMove(floor([], [sofa, sameLevel]), sofa, { x: 2, y: 1 }, { magnet: false });
+    const raised = resolveItemMove(floor([], [sofa, mounted]), sofa, { x: 2, y: 1 }, { magnet: false, blockCollisions: true });
+    const overlapping = resolveItemMove(floor([], [sofa, sameLevel]), sofa, { x: 2, y: 1 }, { magnet: false, blockCollisions: true });
 
     expect(raised.ok).toBe(true);
     expect(overlapping.ok).toBe(false);
@@ -73,10 +73,10 @@ describe('unlocking movement of an already invalid item', () => {
     const sofa = item('sofa', { x: 1, y: 1 });
     const blocking = item('other', { x: 1.5, y: 1 });
     const floorWithConflict = floor([], [sofa, blocking]);
-    const result = resolveItemMove(floorWithConflict, sofa, { x: 3, y: 3 }, { magnet: false });
+    const result = resolveItemMove(floorWithConflict, sofa, { x: 3, y: 3 }, { magnet: false, blockCollisions: true });
     expect(result.unlocked).toBe(true);
     expect(result).toMatchObject({ x: 3, y: 3, ok: true });
-    const stillBad = resolveItemMove(floorWithConflict, sofa, { x: 1.6, y: 1 }, { magnet: false });
+    const stillBad = resolveItemMove(floorWithConflict, sofa, { x: 1.6, y: 1 }, { magnet: false, blockCollisions: true });
     expect(stillBad.unlocked).toBe(true);
     expect(stillBad.ok).toBe(false);
     expect(stillBad.x).toBe(1.6);
@@ -85,10 +85,37 @@ describe('unlocking movement of an already invalid item', () => {
   it('keeps normal locking for a valid item', () => {
     const sofa = item('sofa', { x: 1, y: 1 });
     const blocking = item('other', { x: 3, y: 1 });
-    const result = resolveItemMove(floor([], [sofa, blocking]), sofa, { x: 3, y: 1 }, { magnet: false });
+    const result = resolveItemMove(floor([], [sofa, blocking]), sofa, { x: 3, y: 1 }, { magnet: false, blockCollisions: true });
     expect(result.unlocked).toBeUndefined();
     expect(result.ok).toBe(false);
     expect(result.x).toBe(1);
+  });
+});
+
+describe('free intersection by default', () => {
+  it('lets furniture pass through other items and flags the clash', () => {
+    const sofa = item('sofa', { x: 1, y: 1 });
+    const blocking = item('other', { x: 3, y: 1 });
+    const result = resolveItemMove(floor([], [sofa, blocking]), sofa, { x: 3, y: 1 }, { magnet: false });
+    expect(result.ok).toBe(true);
+    expect(result.clash).toBe(true);
+    expect(result).toMatchObject({ x: 3, y: 1 });
+  });
+
+  it('lets furniture pass through walls and flags the clash', () => {
+    const sofa = item('sofa', { x: 1, y: 1 });
+    const result = resolveItemMove(floor([wall], [sofa]), sofa, { x: -0.3, y: 1 }, { magnet: false });
+    expect(result.ok).toBe(true);
+    expect(result.clash).toBe(true);
+    expect(result.x).toBe(-0.3);
+  });
+
+  it('still magnets to walls in free mode', () => {
+    const sofa = item('sofa', { w: 0.6, h: 1.2 });
+    const result = resolveItemMove(floor([wall], [sofa]), sofa, { x: 0.04, y: 1.4 });
+    expect(result.ok).toBe(true);
+    expect(result.magnet).toBe(true);
+    expect(result.x).toBeCloseTo(0.06);
   });
 });
 
@@ -127,8 +154,8 @@ describe('clash inventory for plan highlighting', () => {
     const inNotch = item('in-notch', { x: 0.5, y: 0.5, w: 0.4, h: 0.4 });
     const inBody = item('in-body', { x: 0.1, y: 0.1, w: 0.4, h: 0.4 });
 
-    expect(resolveItemMove(floor([], [contour, inNotch]), inNotch, { x: 0.5, y: 0.5 }, { magnet: false }).ok).toBe(true);
-    expect(resolveItemMove(floor([], [contour, inBody]), inBody, { x: 0.1, y: 0.1 }, { magnet: false }).ok).toBe(false);
+    expect(resolveItemMove(floor([], [contour, inNotch]), inNotch, { x: 0.5, y: 0.5 }, { magnet: false, blockCollisions: true }).ok).toBe(true);
+    expect(resolveItemMove(floor([], [contour, inBody]), inBody, { x: 0.1, y: 0.1 }, { magnet: false, blockCollisions: true }).ok).toBe(false);
     expect(findClashes(floor([], [contour, inNotch]))).toEqual([]);
     expect(findClashes(floor([], [contour, inBody]))).toEqual([{ aId: 'contour', bId: 'in-body', kind: 'item' }]);
   });

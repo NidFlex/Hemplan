@@ -1,7 +1,8 @@
 import { resolveItemMove, snapNodeToWall, type PlacementOptions } from './placement';
-import type { Circuit, Floor, Pt } from './types';
+import { clampOpeningOffset, projectPointToWall, wallFrame } from './geometry';
+import type { Circuit, Floor, Opening, Pt } from './types';
 
-export type CatalogCategory = 'kitchen' | 'furniture' | 'bathroom' | 'technology' | 'electrical' | 'water' | 'ventilation' | 'my';
+export type CatalogCategory = 'kitchen' | 'furniture' | 'bathroom' | 'openings' | 'technology' | 'electrical' | 'water' | 'ventilation' | 'my';
 
 type CatalogItem = {
   id: string;
@@ -61,13 +62,25 @@ type CatalogVentilation = {
   area: number;
 };
 
-export type CatalogEntry = CatalogItem | CatalogElectrical | CatalogWater | CatalogVentilation;
-export type CatalogSelection = { kind: 'item' | 'node' | 'water' | 'vent' | 'shaft'; id: string };
+type CatalogOpening = {
+  id: string;
+  category: 'openings';
+  label: string;
+  kind: 'opening';
+  openingType: Opening['type'];
+  width: number;
+  height: number;
+  sill: number;
+};
+
+export type CatalogEntry = CatalogItem | CatalogElectrical | CatalogWater | CatalogVentilation | CatalogOpening;
+export type CatalogSelection = { kind: 'item' | 'node' | 'water' | 'vent' | 'shaft' | 'opening'; id: string };
 
 export const catalogCategories: Array<{ id: CatalogCategory; name: string }> = [
   { id: 'kitchen', name: 'Кухня' },
   { id: 'furniture', name: 'Мебель' },
   { id: 'bathroom', name: 'Санузел' },
+  { id: 'openings', name: 'Двери и окна' },
   { id: 'technology', name: 'Техника' },
   { id: 'electrical', name: 'Электрика' },
   { id: 'water', name: 'Вода' },
@@ -92,6 +105,10 @@ const water = (
 const vent = (
   id: string, label: string, nodeType: string, height: number, flow: number, diameter: number,
 ): CatalogVentilation => ({ id, category: 'ventilation', label, kind: 'ventilation', nodeType, height, flow, diameter });
+
+const opening = (
+  id: string, label: string, openingType: Opening['type'], width: number, height: number, sill = 0,
+): CatalogOpening => ({ id, category: 'openings', label, kind: 'opening', openingType, width, height, sill });
 
 export const catalogEntries: CatalogEntry[] = [
   item('fridge', 'kitchen', 'Холодильник', 'fridge', 0.68, 0.66, 1.9, 150),
@@ -157,7 +174,16 @@ export const catalogEntries: CatalogEntry[] = [
   vent('kitchen-hood', 'Кухонная вытяжка', 'hood', 1.6, 450, 150),
   vent('supply-valve', 'Приточный клапан', 'supply', 2.2, 30, 100),
   { id: 'vent-shaft', category: 'ventilation', label: 'Вентиляционная шахта', kind: 'shaft', area: 0.026 },
+  opening('door-80', 'Дверь 80 см', 'door', 0.8, 2.05),
+  opening('door-90', 'Дверь 90 см', 'door', 0.9, 2.05),
+  opening('door-slide', 'Дверь-купе 120 см', 'slide', 1.2, 2.05),
+  opening('proem', 'Проём 100 см', 'proem', 1, 2.1),
+  opening('window-120', 'Окно 120 см', 'window', 1.2, 1.4, 0.9),
+  opening('window-150', 'Окно 150 см', 'window', 1.5, 1.4, 0.9),
+  opening('glass-partition', 'Стеклянная перегородка', 'glass', 1, 2.1),
 ];
+
+export const defaultDoorEntry: CatalogEntry = catalogEntries.find(entry => entry.id === 'door-90')!;
 
 function nextId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -210,6 +236,37 @@ export function placeCatalogEntry(
       selection: { kind: 'item', id: placed.id },
       error: null,
     };
+  }
+
+  if (entry.kind === 'opening') {
+    // Дверь/окно ставится onto стену: ищем ближайшую стену в пределах допуска,
+    // проецируем курсор на её ось и ограничиваем положение концами стены.
+    let nearest: { wall: Floor['walls'][number]; offset: number; distance: number } | null = null;
+    for (const wall of floor.walls) {
+      const projection = projectPointToWall(point, wall);
+      if (!nearest || projection.distance < nearest.distance) {
+        nearest = { wall, offset: projection.offset, distance: projection.distance };
+      }
+    }
+    if (!nearest || nearest.distance > 0.4) {
+      return { floor, selection: null, error: 'Наведите на стену — дверь или окно ставится только в стену' };
+    }
+    const length = wallFrame(nearest.wall).length;
+    const width = Math.min(entry.width, length);
+    const draft: Opening = {
+      id: nextId(entry.id),
+      wallId: nearest.wall.id,
+      type: entry.openingType,
+      offset: nearest.offset,
+      width,
+      height: entry.height,
+      sill: entry.sill,
+      side: 1,
+      hinge: 'a',
+      label: entry.label,
+    };
+    const placed = { ...draft, offset: clampOpeningOffset(nearest.wall, draft, nearest.offset) };
+    return { floor: { ...floor, openings: [...floor.openings, placed] }, selection: { kind: 'opening', id: placed.id }, error: null };
   }
 
   if (entry.kind === 'electrical') {

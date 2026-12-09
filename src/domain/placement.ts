@@ -11,6 +11,7 @@ export type PlacementOptions = {
   wallGap: number;
   magnet: boolean;
   alignToWall: boolean;
+  blockCollisions: boolean;
 };
 
 export const defaultPlacementOptions: PlacementOptions = {
@@ -18,6 +19,7 @@ export const defaultPlacementOptions: PlacementOptions = {
   wallGap: 0,
   magnet: true,
   alignToWall: true,
+  blockCollisions: false,
 };
 
 export type ItemPlacement = {
@@ -28,6 +30,7 @@ export type ItemPlacement = {
   magnet: boolean;
   surfaceId?: string;
   unlocked?: boolean;
+  clash?: boolean;
 };
 
 function collidesWithWall(floor: Pick<Floor, 'walls'>, item: Item, x: number, y: number, rot: number) {
@@ -162,6 +165,23 @@ export function resolveItemMove(
   options: Partial<PlacementOptions> = {},
 ): ItemPlacement {
   const settings = { ...defaultPlacementOptions, ...options };
+  // Свободное пересечение (по умолчанию): предмет следует за курсором сквозь
+  // другие объекты, конфликт только подсвечивается. Магнит к стенам сохраняется.
+  if (!settings.blockCollisions) {
+    const magnet = magnetPosition(floor, item, position.x, position.y, settings);
+    let x = magnet?.x ?? position.x;
+    let y = magnet?.y ?? position.y;
+    let rot = magnet?.rot ?? item.rot;
+    let usedMagnet = Boolean(magnet);
+    if (usedMagnet && collidesWithWall(floor, item, x, y, rot)) {
+      x = position.x;
+      y = position.y;
+      rot = item.rot;
+      usedMagnet = false;
+    }
+    const clash = collidesWithWall(floor, item, x, y, rot) || collidesWithItem(floor, item, x, y, rot);
+    return { x, y, rot, ok: true, magnet: usedMagnet, clash, surfaceId: findSurface(floor, item, x, y) };
+  }
   // Предмет уже стоит неверно (например, после поворота залез на соседа):
   // не блокируем тягу — следуем за курсором, чтобы конфликт можно было исправить
   const currentInvalid = collidesWithWall(floor, item, item.x, item.y, item.rot)

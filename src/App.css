@@ -212,6 +212,7 @@
 .help-modal header button { width: 26px; height: 26px; background: #1a2338; border: 1px solid #2b3a5c; border-radius: 6px; color: #92a3c6; cursor: pointer; }
 .help-body { padding: 14px 16px; overflow-y: auto; display: grid; gap: 14px; }
 .help-body h3 { margin-bottom: 6px; font-size: 11px; color: #57e6bf; text-transform: uppercase; letter-spacing: .04em; }
+.help-note { margin: 0 0 6px; font-size: 10px; color: #8b98ab; }
 .help-body ol { margin-left: 18px; display: grid; gap: 5px; color: #c6d2e2; font-size: 11px; line-height: 1.45; }
 .help-body table { width: 100%; border-collapse: collapse; font-size: 11px; color: #c6d2e2; }
 .help-body td { padding: 3px 6px; border-bottom: 1px solid #ffffff0d; }
@@ -446,6 +447,9 @@
 .settings-toggle { min-height: 38px; display: flex; align-items: center; gap: 9px; color: #a4b1c4; font-size: 10px; cursor: pointer; }
 .settings-toggle input { width: 15px; height: 15px; accent-color: #52d4b8; }
 .catalog-panel { margin: 0 0 12px; padding: 12px; border: 1px solid #263549; border-radius: 9px; background: #101925; }
+.catalog-header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; padding-bottom: 9px; border-bottom: 1px solid #223044; }
+.catalog-header strong { font-size: 13px; letter-spacing: .04em; color: #e7edf5; }
+.catalog-header span { font-size: 10px; color: #8b98ab; }
 .catalog-categories { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 10px; }
 .catalog-categories button { flex: 0 0 auto; padding: 7px 10px; border: 1px solid #293749; border-radius: 6px; background: #111a27; color: #9eacc0; cursor: pointer; font-size: 10px; }
 .catalog-categories button.active { border-color: #3a8778; color: #73e5cb; background: #142823; }
@@ -930,6 +934,7 @@
 .object-popup-fields label { display: grid; gap: 2px; font-size: 9px; color: #9aa8bb; }
 .object-popup-fields label.wide { grid-column: 1 / -1; }
 .object-popup-fields label.check { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.object-popup-hint { grid-column: 1 / -1; font-size: 9px; line-height: 1.35; color: #7f8ca0; }
 .object-popup-fields input,
 .object-popup-fields select {
   width: 100%;

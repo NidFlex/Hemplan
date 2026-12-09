@@ -20,7 +20,10 @@ import SpecificationPanel from './components/SpecificationPanel';
 import PrintableEngineeringSheet from './components/PrintableEngineeringSheet';
 import { auditProject, type AuditFinding } from './domain/audit';
 import { buildSpecification, calculateProjectEstimate, type ProjectEstimate, type SpecificationRow } from './domain/commercial';
-import { buildRooms } from './domain/geometry';
+import { buildRooms, clampOpeningOffset, wallFrame } from './domain/geometry';
+import { resolveItemMove } from './domain/placement';
+import { clampOpeningsToWalls, translateWallConnected } from './domain/wall-editing';
+import { defaultDoorEntry } from './domain/catalog';
 import { calculateElectrical, type ElectricalCalculation } from './domain/electrical';
 import { getProjectVariantSavedAt } from './domain/project-workflows';
 import { createPrintSheetData, printablePlanSvg, type PrintSystem } from './domain/print-sheets';
@@ -98,6 +101,7 @@ function ToolIcon({ name }: { name: string }) {
     trash: 'M2 3 H10 M4 3 V10 H8 V3 M5 1 H7',
     ruler: 'M1 8 L8 1 M3 6 L4 7 M5 4 L6 5 M7 2 L8 3',
     wall: 'M1 4.5 H11 V7.5 H1 Z',
+    door: 'M2.5 1.5 H8.5 V10.5 H2.5 Z M8.5 6 H10.5 M5.5 6 H5.7',
     arc: 'M1 10 A5 5 0 0 1 11 10',
     room: 'M1.5 1.5 H10.5 V10.5 H1.5 Z',
     poly: 'M2 10 V4 L6 1 L10 4 V10 Z',
@@ -245,7 +249,7 @@ export default function App() {
     { id: 'tool-trunk', label: 'Инструмент: Пучки', run: () => setTool('trunk') },
     { id: 'view-2d', label: 'Вид: 2D план', hint: '1', run: () => setPlanView('2d') },
     { id: 'view-3d', label: 'Вид: 3D', hint: '2', run: () => { cancelCatalogPlacement(); setPlanView('3d'); } },
-    { id: 'catalog', label: 'Открыть каталог', keywords: 'мебель техника', run: () => setCatalogOpen(true) },
+    { id: 'catalog', label: 'Мебель и техника (каталог)', keywords: 'мебель техника каталог двери окна', run: () => setCatalogOpen(true) },
     { id: 'auto-route', label: 'Авторазводка электрики', hint: 'Авто', run: runAutoRoute },
     { id: 'auto-trunks', label: 'Собрать пучки трасс', hint: 'Авто', run: runBuildTrunks },
     { id: 'auto-water', label: 'Автокомплект ВК', hint: 'Авто', run: runAutoWater },
@@ -301,8 +305,10 @@ export default function App() {
     alignToWall: Boolean(projectSettings?.['physics.wallsSolid'] ?? true),
     magnetDistance: Number(projectSettings?.['physics.magnetThreshold'] ?? 0.08),
     wallGap: Number(projectSettings?.['physics.wallGap'] ?? 0),
+    // По умолчанию свободное пересечение: конфликт только подсвечивается.
+    blockCollisions: Boolean(projectSettings?.['physics.itemCollision'] ?? false),
   }), [projectSettings]);
-  const highlightClashes = Boolean(projectSettings?.['physics.itemCollision'] ?? true);
+  const highlightClashes = true;
 
   const electricalReport = useMemo((): { calculation: ElectricalCalculation | null; error: string | null } => {
     if (!floor || !projectCircuits || !projectSettings) return { calculation: null, error: null };
@@ -405,17 +411,18 @@ export default function App() {
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
       const isMac = typeof navigator !== 'undefined' && /MAC/i.test(navigator.platform);
       const ctrlOrCmd = isMac ? event.metaKey : event.ctrlKey;
+      // event.code не зависит от раскладки: Ctrl+Z работает и в русской раскладке
       if (ctrlOrCmd) {
-        if (event.key === 'z' && !event.shiftKey) {
+        if (event.code === 'KeyZ' && !event.shiftKey) {
           event.preventDefault();
           undo();
-        } else if ((event.key === 'z' && event.shiftKey) || event.key === 'y') {
+        } else if ((event.code === 'KeyZ' && event.shiftKey) || event.code === 'KeyY') {
           event.preventDefault();
           redo();
-        } else if (event.key === 'k' || event.key === 'K') {
+        } else if (event.code === 'KeyK') {
           event.preventDefault();
           setPaletteOpen(current => !current);
-        } else if ((event.key === 'd' || event.key === 'D') && selected?.kind === 'item' && floor) {
+        } else if (event.code === 'KeyD' && selected?.kind === 'item' && floor) {
           event.preventDefault();
           const source = floor.items.find(item => item.id === selected.id);
           if (source) {
@@ -426,21 +433,79 @@ export default function App() {
         }
         return;
       }
-      const toolByKey: Record<string, Tool> = { v: 'select', w: 'wall', r: 'room', c: 'poly', x: 'delete', m: 'measure' };
-      const nextTool = toolByKey[event.key.toLowerCase()];
+      const arrows: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+      };
+      const arrow = arrows[event.key];
+      if (arrow && selected && floor) {
+        event.preventDefault();
+        const base = gridStep > 0 ? gridStep : 0.01;
+        const step = base * (event.shiftKey ? 10 : 1);
+        const dx = arrow[0] * step;
+        const dy = arrow[1] * step;
+        if (selected.kind === 'item') {
+          const item = floor.items.find(candidate => candidate.id === selected.id);
+          if (!item || item.locked) return;
+          const result = resolveItemMove(floor, item, { x: item.x + dx, y: item.y + dy }, { ...placementOptions, magnet: false });
+          updateFloor(current => ({
+            ...current,
+            items: current.items.map(candidate => candidate.id === item.id ? { ...candidate, x: result.x, y: result.y, rot: result.rot } : candidate),
+          }));
+        } else if (selected.kind === 'wall') {
+          updateFloor(current => {
+            const walls = translateWallConnected(current.walls, selected.id, { x: dx, y: dy });
+            return { ...current, walls, openings: clampOpeningsToWalls(current.openings, walls) };
+          });
+        } else if (selected.kind === 'opening') {
+          updateFloor(current => ({
+            ...current,
+            openings: current.openings.map(candidate => {
+              if (candidate.id !== selected.id) return candidate;
+              const wall = current.walls.find(w => w.id === candidate.wallId);
+              if (!wall) return candidate;
+              const frame = wallFrame(wall);
+              return { ...candidate, offset: clampOpeningOffset(wall, candidate, candidate.offset + dx * frame.ux + dy * frame.uy) };
+            }),
+          }));
+        } else if (selected.kind === 'node') {
+          updateFloor(current => ({ ...current, nodes: current.nodes.map(node => node.id === selected.id ? { ...node, x: node.x + dx, y: node.y + dy } : node) }));
+        } else if (selected.kind === 'water') {
+          updateFloor(current => ({
+            ...current,
+            waterNodes: current.waterNodes.map(node => node.id === selected.id ? {
+              ...node, x: node.x + dx, y: node.y + dy,
+              waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x: point.x + dx, y: point.y + dy } : point),
+              drainWaypoints: node.drainWaypoints?.map((point, index) => index === 0 ? { ...point, x: point.x + dx, y: point.y + dy } : point),
+            } : node),
+          }));
+        } else if (selected.kind === 'vent') {
+          updateFloor(current => ({
+            ...current,
+            ventNodes: current.ventNodes.map(node => node.id === selected.id ? {
+              ...node, x: node.x + dx, y: node.y + dy,
+              waypoints: node.waypoints?.map((point, index) => index === 0 ? { ...point, x: point.x + dx, y: point.y + dy } : point),
+            } : node),
+          }));
+        } else if (selected.kind === 'shaft') {
+          updateFloor(current => ({ ...current, shafts: current.shafts.map(shaft => shaft.id === selected.id ? { ...shaft, x: shaft.x + dx, y: shaft.y + dy } : shaft) }));
+        }
+        return;
+      }
+      const toolByCode: Record<string, Tool> = { KeyV: 'select', KeyW: 'wall', KeyR: 'room', KeyC: 'poly', KeyX: 'delete', KeyM: 'measure' };
+      const nextTool = toolByCode[event.code];
       if (nextTool) {
         setTool(nextTool);
         return;
       }
-      if (event.key === '1') setPlanView('2d');
-      else if (event.key === '2') {
+      if (event.code === 'Digit1') setPlanView('2d');
+      else if (event.code === 'Digit2') {
         cancelCatalogPlacement();
         setPlanView('3d');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement]);
+  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement, gridStep, placementOptions]);
 
   async function importFile(file?: File) {
     if (!file) return;
@@ -640,7 +705,8 @@ export default function App() {
                           <button className={tool === 'route' ? 'active' : ''} type="button" aria-pressed={tool === 'route'} title="Тяните участок или колено трассы, клик рядом добавляет колено" onClick={() => setTool('route')}><ToolIcon name="route" />Трассы</button>
                           <button className={tool === 'trunk' ? 'active' : ''} type="button" aria-pressed={tool === 'trunk'} title="Клик по пучку — уровень и состав магистрали" onClick={() => setTool('trunk')}><ToolIcon name="trunk" />Пучки</button>
                         </div>
-                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} data-tour="catalog" data-tut="catalog" title="Мебель, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}><ToolIcon name="catalog" />Каталог</button>
+                        <button type="button" title="Дверь 90 см · клик по стене ставит дверь · другие двери и окна — в каталоге «Двери и окна»" onClick={() => beginCatalogPlacement(defaultDoorEntry)}><ToolIcon name="door" />Дверь</button>
+                        <button className={catalogOpen ? 'active' : ''} type="button" aria-expanded={catalogOpen} data-tour="catalog" data-tut="catalog" title="Каталог: мебель, двери и окна, техника и инженерные точки" onClick={() => setCatalogOpen(!catalogOpen)}><ToolIcon name="catalog" />Мебель и техника</button>
                         <div className="tool-menu" data-tour="auto">
                           <button type="button" aria-expanded={autoMenuOpen} aria-haspopup="menu" data-tut="auto" title="Автоматические операции инженерии" onClick={() => setAutoMenuOpen(current => !current)}><ToolIcon name="wand" />Авто ▾</button>
                           {autoMenuOpen && (
@@ -663,8 +729,8 @@ export default function App() {
 
                         <div className="tool-separator" />
 
-                        <label className="grid-step-selector">
-                          <span>Шаг:</span>
+                        <label className="grid-step-selector" title="Шаг привязки при перетаскивании и сдвига стрелками. Shift+стрелки — шаг ×10. «Свободно» — без привязки, стрелки по 1 см.">
+                          <span>Шаг сетки:</span>
                           <select value={gridStep} onChange={event => setGridStep(Number(event.target.value))}>
                             {gridSteps.map(step => (
                               <option key={step.value} value={step.value}>{step.label}</option>

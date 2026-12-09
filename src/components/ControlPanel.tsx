@@ -30,7 +30,7 @@ export default function ControlPanel({
   const physics = {
     wallsSolid: Boolean(settings['physics.wallsSolid'] ?? true),
     wallMagnet: Boolean(settings['physics.wallMagnet'] ?? true),
-    itemCollision: Boolean(settings['physics.itemCollision'] ?? true),
+    itemCollision: Boolean(settings['physics.itemCollision'] ?? false),
     surfaceSnap: Boolean(settings['physics.surfaceSnap'] ?? false),
     magnetThreshold: Number(settings['physics.magnetThreshold'] ?? 0.08),
     wallGap: Number(settings['physics.wallGap'] ?? 0),
@@ -218,13 +218,13 @@ export default function ControlPanel({
           />
           <span>Магнит к стенам</span>
         </label>
-        <label className="control-toggle">
+        <label className="control-toggle" title="Выключено: мебель свободно проходит друг сквозь друга, пересечения подсвечиваются. Включено: наезд запрещён.">
           <input
             type="checkbox"
             checked={physics.itemCollision}
             onChange={event => onUpdateSetting('physics.itemCollision', event.target.checked)}
           />
-          <span>Мебель не пересекается</span>
+          <span>Запрет пересечения мебели</span>
         </label>
         <label className="control-toggle">
           <input
