@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Circuit, Floor, Item } from '../domain/types';
 import { wallFrame } from '../domain/geometry';
 import { clampOpeningsToWalls, setWallLength as applyWallLength } from '../domain/wall-editing';
+import { resolveItemMove } from '../domain/placement';
 import { autoLinkFloor } from '../domain/network';
 
 type Selection = {
@@ -313,6 +314,18 @@ export default function ObjectPopup({
             <button type="button" onClick={() => onRotate(15)}>⟳ 15°</button>
             <button type="button" onClick={() => onRotate(-15)}>⟲ 15°</button>
             <button type="button" onClick={() => onSaveLibrary(item)}>В библиотеку</button>
+            <button
+              type="button"
+              className="wide"
+              title="Повернуть и притянуть вплотную к ближайшей стене (подгонка под встраивание)"
+              onClick={() => {
+                const result = resolveItemMove(floor, item, { x: item.x, y: item.y }, { magnet: true, alignToWall: true, magnetDistance: 0.6 });
+                onChange(current => ({
+                  ...current,
+                  items: current.items.map(candidate => candidate.id === item.id ? { ...candidate, x: result.x, y: result.y, rot: result.rot } : candidate),
+                }));
+              }}
+            >Прижать к стене</button>
             <button type="button" className="wide" onClick={() => onEditObject(item)}>Конструктор</button>
             {onCutList && (item.module || ['wardrobe', 'cab', 'commode', 'desk'].includes(item.kind)) && (
               <button type="button" className="wide" title="Спецификация деталей, усилений и раскрой по материалам" onClick={() => onCutList(item)}>Спецификация и раскрой</button>

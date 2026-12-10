@@ -46,6 +46,7 @@ type Gesture =
   | { kind: 'move-item'; id: string; start: Pt; origin: Pt; clientStart: { x: number; y: number }; moved: boolean }
   | { kind: 'move-opening'; id: string; grabOffset: number }
   | { kind: 'resize-item'; id: string; corner: number; start: Pt; origin: { x: number; y: number; w: number; h: number; rot: number } }
+  | { kind: 'poly-vertex'; id: string; index: number; origin: Item }
   | { kind: 'move-node'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-water'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-vent'; id: string; start: Pt; origin: Pt }
@@ -995,6 +996,14 @@ export default function Plan2D({
     const id = target.dataset.id;
     if (!kind || !id) return;
     onSelect({ kind: kind as NonNullable<Selection>['kind'], id });
+    const polyVertex = (event.target as Element).closest<SVGElement>('[data-poly-vertex]')?.dataset.polyVertex;
+    if (polyVertex !== undefined && kind === 'item') {
+      const item = floor.items.find(candidate => candidate.id === id);
+      if (item && !item.locked && item.poly) {
+        gestureRef.current = { kind: 'poly-vertex', id, index: Number(polyVertex), origin: item };
+        return;
+      }
+    }
     const resizeCorner = (event.target as Element).closest<SVGElement>('[data-resize-corner]')?.dataset.resizeCorner;
     if (resizeCorner !== undefined && kind === 'item') {
       const item = floor.items.find(candidate => candidate.id === id);
@@ -1211,6 +1220,38 @@ export default function Plan2D({
       }), { skipHistory: true });
       return;
     }
+    if (gesture.kind === 'poly-vertex') {
+      const item = floor.items.find(candidate => candidate.id === gesture.id);
+      if (!item || !item.poly) return;
+      const cx = item.x + item.w / 2;
+      const cy = item.y + item.h / 2;
+      const angle = -item.rot * Math.PI / 180;
+      const dx = point.x - cx;
+      const dy = point.y - cy;
+      const lx = dx * Math.cos(angle) - dy * Math.sin(angle) + item.w / 2;
+      const ly = dx * Math.sin(angle) + dy * Math.cos(angle) + item.h / 2;
+      const poly = item.poly.map((vertex, index) => index === gesture.index
+        ? { x: snap(lx, gridStep), y: snap(ly, gridStep) }
+        : vertex);
+      const minX = Math.min(...poly.map(vertex => vertex.x));
+      const minY = Math.min(...poly.map(vertex => vertex.y));
+      const maxX = Math.max(...poly.map(vertex => vertex.x));
+      const maxY = Math.max(...poly.map(vertex => vertex.y));
+      const cos = Math.cos(item.rot * Math.PI / 180);
+      const sin = Math.sin(item.rot * Math.PI / 180);
+      onChange(current => ({
+        ...current,
+        items: current.items.map(candidate => candidate.id === gesture.id ? {
+          ...candidate,
+          x: item.x + minX * cos - minY * sin,
+          y: item.y + minX * sin + minY * cos,
+          w: Math.max(0.1, maxX - minX),
+          h: Math.max(0.1, maxY - minY),
+          poly: poly.map(vertex => ({ x: vertex.x - minX, y: vertex.y - minY })),
+        } : candidate),
+      }), { skipHistory: true });
+      return;
+    }
     if (gesture.kind === 'draw-room' || gesture.kind === 'draw-contour') return;
     const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
     const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
@@ -1298,7 +1339,7 @@ export default function Plan2D({
     if (!gesture) return;
     // Жесты, которые меняют план только промежуточными кадрами (skipHistory),
     // фиксируются в истории один раз в конце — отмена возвращает сразу к началу жеста.
-    if (['resize-item', 'move-node', 'move-water', 'move-vent', 'move-shaft', 'move-route-vertex', 'move-route-segment'].includes(gesture.kind)) {
+    if (['resize-item', 'poly-vertex', 'move-node', 'move-water', 'move-vent', 'move-shaft', 'move-route-vertex', 'move-route-segment'].includes(gesture.kind)) {
       onChange(current => current);
     }
     if (gesture.kind === 'move-wall') {
@@ -2253,6 +2294,19 @@ export default function Plan2D({
                     />
                   );
                 })}
+                {isSelected && tool === 'select' && !item.locked && item.poly && item.poly.map((vertex, index) => (
+                  <circle
+                    key={`poly-${index}`}
+                    data-poly-vertex={index}
+                    cx={vertex.x}
+                    cy={vertex.y}
+                    r="0.06"
+                    fill="#101825"
+                    stroke={colors.itemSelected}
+                    strokeWidth="0.025"
+                    style={{ cursor: 'crosshair' }}
+                  />
+                ))}
               </g>
             </g>
           );

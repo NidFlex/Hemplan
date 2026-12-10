@@ -83,6 +83,8 @@ const colors = {
 };
 
 const roundKinds = new Set(['stool', 'plant', 'lamp', 'robot', 'alice', 'coffee', 'bidet', 'charger']);
+// Встраиваемая техника: утапливается в столешницу/корпус заподлицо, а не стоит башней.
+const builtInKinds = new Set(['sink', 'cooktop', 'oven', 'dw', 'mw', 'hob']);
 
 function itemColor(kind: string) {
   if (['fridge', 'washer', 'dw', 'oven', 'boiler', 'mw'].includes(kind)) return colors.appliance;
@@ -462,6 +464,14 @@ export default function Plan3D({
         group.position.set(item.x + item.w / 2, 0, item.y + item.h / 2);
         group.rotation.y = -item.rot * Math.PI / 180;
         const baseColor = item.color ?? itemColor(item.kind);
+        // Встраиваемая техника утапливается в.host заподлицо: верх на уровне
+        // столешницы (+микро-выступ чтобы не сливаться), тело внутри корпуса.
+        const host = item.hostId ? floor.items.find(candidate => candidate.id === item.hostId) : undefined;
+        const recessed = Boolean(host && builtInKinds.has(item.kind));
+        const ownHeight = Math.max(0.03, item.z1 - item.z0);
+        const renderItem = recessed && host
+          ? { ...item, z0: Math.max(0, host.z1 - ownHeight), z1: host.z1 + 0.004 }
+          : item;
         const addBox = (x: number, y: number, w: number, d: number, z0: number, z1: number, color: string) => {
           const height = Math.max(0.01, z1 - z0);
           const geometry = roundKinds.has(item.kind)
@@ -475,14 +485,49 @@ export default function Plan3D({
           pick(mesh, { kind: 'item', id: item.id });
           group.add(mesh);
         };
-        if (item.kind === 'module') {
+        const hostedBuiltIn = floor.items.filter(candidate => candidate.hostId === item.id && builtInKinds.has(candidate.kind));
+        if (item.kind === 'counter' && hostedBuiltIn.length) {
+          // Столешница с вырезами под встраиваемую технику.
+          const shape = new THREE.Shape([
+            new THREE.Vector2(0, 0), new THREE.Vector2(item.w, 0),
+            new THREE.Vector2(item.w, -item.h), new THREE.Vector2(0, -item.h),
+          ]);
+          for (const child of hostedBuiltIn) {
+            const hx = child.x - item.x;
+            const hy = child.y - item.y;
+            shape.holes.push(new THREE.Path([
+              new THREE.Vector2(hx, -hy), new THREE.Vector2(hx + child.w, -hy),
+              new THREE.Vector2(hx + child.w, -(hy + child.h)), new THREE.Vector2(hx, -(hy + child.h)),
+            ]));
+          }
+          const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false });
+          geometry.rotateX(-Math.PI / 2);
+          geometry.translate(0, item.z1 - 0.05, 0);
+          const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.7 }));
+          mesh.position.set(-item.w / 2, 0, -item.h / 2);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          pick(mesh, { kind: 'item', id: item.id });
+          group.add(mesh);
+        } else if (item.kind === 'module') {
           const module = normalizeCabinetModule(item.module);
-          if (module) {
-            for (const part of buildCabinetParts(module)) addBox(part.x, part.y, part.w, part.d, part.z0, part.z1, part.color);
+          const parts = module ? buildCabinetParts(module) : [];
+          if (parts.length) {
+            for (const part of parts) {
+              // Столешница со свесом не должна выходить за габарит 2D-плана.
+              const px = part.kind === 'tabletop' ? Math.max(0, part.x) : part.x;
+              const py = part.kind === 'tabletop' ? Math.max(0, part.y) : part.y;
+              const pw = part.kind === 'tabletop' ? Math.min(part.w, item.w - px) : part.w;
+              const pd = part.kind === 'tabletop' ? Math.min(part.d, item.h - py) : part.d;
+              addBox(px, py, pw, pd, part.z0, part.z1, part.color);
+            }
+          } else {
+            // Страховка: модуль без деталей всё равно виден как корпус.
+            addBox(0, 0, item.w, item.h, item.z0, Math.max(item.z0 + 0.03, item.z1), baseColor);
           }
         } else if (item.poly && item.poly.length >= 3) {
           const mesh = new THREE.Mesh(
-            extrudePlan(itemPolygon(item), item.z0, Math.max(item.z0 + 0.03, item.z1)),
+            extrudePlan(itemPolygon(item), renderItem.z0, Math.max(renderItem.z0 + 0.03, renderItem.z1)),
             new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.7 }),
           );
           mesh.position.set(-item.w / 2, 0, -item.h / 2);
@@ -490,7 +535,80 @@ export default function Plan3D({
           pick(mesh, { kind: 'item', id: item.id });
           group.add(mesh);
         } else {
-          for (const part of buildItemParts(item, baseColor)) addBox(part.x, part.y, part.w, part.d, part.z0, part.z1, part.color);
+          for (const part of buildItemParts(renderItem, baseColor)) addBox(part.x, part.y, part.w, part.d, part.z0, part.z1, part.color);
+        }
+        // Узнаваемые детали: чтобы по форме было понятно, что за объект.
+        const dz0 = renderItem.z0;
+        const dz1 = Math.max(dz0 + 0.03, renderItem.z1);
+        const dh = dz1 - dz0;
+        const minSide = Math.min(item.w, item.h);
+        const addMesh = (geometry: THREE.BufferGeometry, color: string, cx: number, cy: number, cz: number) => {
+          const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
+          mesh.position.set(cx - item.w / 2, cz, cy - item.h / 2);
+          mesh.castShadow = true;
+          pick(mesh, { kind: 'item', id: item.id });
+          group.add(mesh);
+          return mesh;
+        };
+        switch (item.kind) {
+          case 'cooktop':
+            for (const [fx, fy] of [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]) {
+              addMesh(new THREE.CylinderGeometry(minSide * 0.15, minSide * 0.15, 0.012, 20), '#20242c', item.w * fx, item.h * fy, dz1 + 0.006);
+            }
+            break;
+          case 'sink':
+            addBox(item.w * 0.14, item.h * 0.16, item.w * 0.72, item.h * 0.6, dz1 - 0.07, dz1 - 0.015, '#2a3140');
+            addMesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 10), '#cfd6e0', item.w * 0.5, item.h * 0.08, dz1 + 0.1);
+            break;
+          case 'washer':
+          case 'dryer': {
+            const door = addMesh(new THREE.CylinderGeometry(minSide * 0.28, minSide * 0.28, 0.02, 24), '#1b202b', item.w / 2, 0, dz0 + dh * 0.55);
+            door.rotation.x = Math.PI / 2;
+            break;
+          }
+          case 'oven':
+          case 'mw':
+          case 'dw':
+            addBox(item.w * 0.12, -0.012, item.w * 0.76, 0.02, dz0 + dh * 0.25, dz0 + dh * 0.75, '#1b202b');
+            addBox(item.w * 0.12, -0.024, item.w * 0.76, 0.02, dz0 + dh * 0.8, dz0 + dh * 0.86, '#cfd6e0');
+            break;
+          case 'fridge':
+            addBox(item.w / 2 - 0.01, -0.012, 0.02, 0.02, dz0 + 0.05, dz1 - 0.05, '#5b6472');
+            addBox(item.w * 0.42, -0.024, 0.03, 0.02, dz0 + dh * 0.3, dz0 + dh * 0.55, '#cfd6e0');
+            addBox(item.w * 0.55, -0.024, 0.03, 0.02, dz0 + dh * 0.3, dz0 + dh * 0.55, '#cfd6e0');
+            break;
+          case 'tvset':
+          case 'screen':
+            addBox(item.w * 0.06, -0.012, item.w * 0.88, 0.02, dz0 + dh * 0.12, dz0 + dh * 0.88, '#0e1420');
+            break;
+          case 'bed':
+          case 'mattress':
+            addBox(item.w * 0.08, item.h - 0.42, item.w * 0.36, 0.3, dz1, dz1 + 0.09, '#e8eef5');
+            addBox(item.w * 0.56, item.h - 0.42, item.w * 0.36, 0.3, dz1, dz1 + 0.09, '#e8eef5');
+            break;
+          case 'plant':
+            addMesh(new THREE.SphereGeometry(minSide * 0.3, 16, 12), '#3f7d4a', item.w / 2, item.h / 2, dz1);
+            break;
+          case 'lamp':
+            addMesh(new THREE.CylinderGeometry(0.015, 0.015, dh, 8), '#8a8f98', item.w / 2, item.h / 2, dz0 + dh / 2);
+            addMesh(new THREE.ConeGeometry(minSide * 0.32, 0.24, 20), '#e8d9a0', item.w / 2, item.h / 2, dz1 - 0.1);
+            break;
+          case 'wardrobe':
+          case 'cab':
+            addBox(item.w * 0.46, -0.012, 0.02, 0.02, dz0 + dh * 0.45, dz0 + dh * 0.55, '#cfd6e0');
+            addBox(item.w * 0.52, -0.012, 0.02, 0.02, dz0 + dh * 0.45, dz0 + dh * 0.55, '#cfd6e0');
+            break;
+          case 'wc':
+            addMesh(new THREE.CylinderGeometry(minSide * 0.3, minSide * 0.3, 0.04, 20), '#f2f5f8', item.w / 2, item.h * 0.62, dz0 + dh * 0.42);
+            break;
+          case 'tub':
+            addBox(0.1, 0.1, item.w - 0.2, item.h - 0.2, dz1 - 0.1, dz1 - 0.04, '#43b9d1');
+            break;
+          case 'chair':
+            addBox(0, 0, item.w, 0.06, dz0 + dh * 0.5, dz1, '#96703f');
+            break;
+          default:
+            break;
         }
         if (selected?.kind === 'item' && selected.id === item.id) {
           const box = new THREE.BoxHelper(group, new THREE.Color(colors.selected));

@@ -86,6 +86,14 @@ export function buildItemParts(item: Item, baseColor: string): ItemPart[] {
         box(0.04, 0.04, 0.06, h - 0.08, z0, z1 - 0.05, shade(baseColor, 0.7)),
         box(w - 0.1, 0.04, 0.06, h - 0.08, z0, z1 - 0.05, shade(baseColor, 0.7)),
       ];
+    case 'table':
+      return [
+        box(0, 0, w, h, z1 - 0.05, z1, baseColor, 0.003),
+        box(0.04, 0.04, 0.06, 0.06, z0, z1 - 0.05, shade(baseColor, 0.7)),
+        box(w - 0.1, 0.04, 0.06, 0.06, z0, z1 - 0.05, shade(baseColor, 0.7)),
+        box(0.04, h - 0.1, 0.06, 0.06, z0, z1 - 0.05, shade(baseColor, 0.7)),
+        box(w - 0.1, h - 0.1, 0.06, 0.06, z0, z1 - 0.05, shade(baseColor, 0.7)),
+      ];
     case 'counter':
       return [box(0, 0, w, h, z1 - 0.05, z1, baseColor, 0.003)];
     case 'hood':

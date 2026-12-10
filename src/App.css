@@ -528,6 +528,7 @@
 .cabinet-field > span { display: flex; justify-content: space-between; gap: 8px; }
 .cabinet-field > span strong { color: #d3e2ef; font: 9px 'DM Mono', monospace; }
 .cabinet-field-wide { grid-column: 1 / -1; }
+.cabinet-hint { grid-column: 1 / -1; color: #7f8ca0; font-size: 9px; line-height: 1.4; }
 .cabinet-field input:not([type="range"]):not([type="color"]), .cabinet-field select { min-width: 0; width: 100%; padding: 7px 8px; border: 1px solid #293749; border-radius: 5px; background: #111a27; color: #d3e2ef; font: inherit; font-size: 10px; }
 .cabinet-field input[type="range"] { width: 100%; accent-color: #52d4b8; }
 .cabinet-field input[type="color"] { width: 100%; height: 29px; padding: 2px; border: 1px solid #293749; border-radius: 5px; background: #111a27; cursor: pointer; }
