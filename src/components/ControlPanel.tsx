@@ -189,7 +189,10 @@ export default function ControlPanel({
   }
 
   function exportFrame() {
-    const canvas = document.querySelector<HTMLCanvasElement>('.plan-3d-canvas canvas');
+    // D3: стабильный якорь [data-export-frame] + стартовый селектор как fallback.
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "[data-export-frame='scene3d'] canvas, .plan-3d-canvas canvas",
+    );
     if (!canvas) return;
     const link = document.createElement('a');
     link.download = `hemplan-3d-${Date.now()}.png`;

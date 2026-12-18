@@ -27,6 +27,13 @@ type SceneSettings = {
   rotation: number;
   tilt: number;
   wallHeight: number;
+  scale: number;
+  cutaway: number;
+  heightSpread: number;
+  glow: number;
+  trunkThickness: number;
+  cutNearWalls: boolean;
+  shadows: boolean;
   quality: string;
   grid: boolean;
   wireframe: boolean;
@@ -45,6 +52,13 @@ function readScene(settings: Record<string, unknown>): SceneSettings {
     rotation: Number(settings['scene3d.rotation'] ?? 35),
     tilt: Number(settings['scene3d.tilt'] ?? 58),
     wallHeight: Number(settings['scene3d.wallHeight'] ?? 2.7),
+    scale: Number(settings['scene3d.scale'] ?? 100),
+    cutaway: Number(settings['scene3d.cutaway'] ?? 16),
+    heightSpread: Number(settings['scene3d.heightSpread'] ?? 0),
+    glow: Number(settings['scene3d.glow'] ?? 55),
+    trunkThickness: Number(settings['scene3d.trunkThickness'] ?? 2),
+    cutNearWalls: Boolean(settings['scene3d.cutNearWalls'] ?? false),
+    shadows: Boolean(settings['scene3d.shadows'] ?? true),
     quality: String(settings['scene3d.quality'] ?? 'balanced'),
     grid: Boolean(settings['scene3d.grid'] ?? true),
     wireframe: Boolean(settings['scene3d.wireframe'] ?? false),
@@ -134,12 +148,25 @@ function useSharedResources(wireframe: boolean): Shared {
     cylinder: new THREE.CylinderGeometry(1, 1, 1, 24),
     sphere: new THREE.SphereGeometry(1, 20, 16),
   }), []);
-  useEffect(() => () => {
-    cache.forEach(material => material.dispose());
-    cache.clear();
-    geometries.box.dispose();
-    geometries.cylinder.dispose();
-    geometries.sphere.dispose();
+  const disposeTimer = useRef<number | null>(null);
+  useEffect(() => {
+    // D5: StrictMode в dev монтирует компонент дважды (mount → cleanup → mount).
+    // Удаление отложено на тик, а ремаунт отменяет отложенный dispose —
+    // общие ресурсы переживают «симуляцию» размонтирования.
+    if (disposeTimer.current !== null) {
+      window.clearTimeout(disposeTimer.current);
+      disposeTimer.current = null;
+    }
+    return () => {
+      disposeTimer.current = window.setTimeout(() => {
+        disposeTimer.current = null;
+        cache.forEach(material => material.dispose());
+        cache.clear();
+        geometries.box.dispose();
+        geometries.cylinder.dispose();
+        geometries.sphere.dispose();
+      }, 0);
+    };
   }, [cache, geometries]);
   return useMemo(() => ({
     ...geometries,
@@ -415,14 +442,18 @@ function GridLines({ bounds }: { bounds: Bounds }) {
 
 type RoutePoint = Pt & { z: number };
 
-function SolidLine({ points, color, width, dashed }: {
+function SolidLine({ points, color, width, dashed, glow }: {
   points: RoutePoint[];
   color: string;
   width: number;
   dashed?: boolean;
+  glow?: number;
 }) {
   const coords = useMemo(() => points.map(point => [point.x, point.z, point.y] as [number, number, number]), [points]);
   if (coords.length < 2) return null;
+  // «Свечение трасс» (0-100%): яркость линии как прозрачность —
+  // LineMaterial не имеет emissive, поэтому свечение = opacity.
+  const opacity = glow === undefined ? 1 : Math.max(0.35, Math.min(1, 0.55 + (glow / 100) * 0.45));
   return (
     <Line
       points={coords}
@@ -431,6 +462,8 @@ function SolidLine({ points, color, width, dashed }: {
       dashed={dashed}
       dashSize={dashed ? 0.16 : undefined}
       gapSize={dashed ? 0.12 : undefined}
+      transparent
+      opacity={opacity}
     />
   );
 }
@@ -502,7 +535,7 @@ function SystemsLayer({ floor, circuits, routeHeight, scene, shared, onSelect }:
         if (points.length < 2) return null;
         return (
           <group key={link.id}>
-            <SolidLine points={points} color={color} width={circuit?.direct ? 2.6 : 1.8} />
+            <SolidLine points={points} color={color} width={circuit?.direct ? 2.6 : 1.8} glow={scene.glow} />
             {flow && circuit?.direct && <FlowLine points={points} color={color} speed={scene.flowSpeed} />}
           </group>
         );
@@ -514,7 +547,7 @@ function SystemsLayer({ floor, circuits, routeHeight, scene, shared, onSelect }:
           ? node.drainWaypoints.map(point => ({ x: point.x, y: point.y, z: point.z ?? 0.05 }))
           : [{ ...endpoint, z: node.h }, { ...floor.riser, z: 0.05 }];
         if (points.length < 2) return null;
-        return <SolidLine key={node.id} points={points} color={COLORS.drain} width={1.5} dashed />;
+        return <SolidLine key={node.id} points={points} color={COLORS.drain} width={Math.max(0.8, scene.trunkThickness * 0.75)} dashed glow={scene.glow} />;
       })}
       {scene.water && floor.waterNodes.map(node => {
         const endpoint = { x: node.x, y: node.y };
@@ -527,9 +560,9 @@ function SystemsLayer({ floor, circuits, routeHeight, scene, shared, onSelect }:
             : defaultRoute(origin, endpoint, floor.collector.h, node.h);
         if (route.length < 2) return null;
         const markers = [];
-        if (node.cold) markers.push(<SolidLine key="cold" points={route} color={COLORS.water} width={2} />);
+        if (node.cold) markers.push(<SolidLine key="cold" points={route} color={COLORS.water} width={Math.max(0.8, scene.trunkThickness)} glow={scene.glow} />);
         if (node.hot) {
-          markers.push(<SolidLine key="hot" points={route} color={COLORS.hotWater} width={2} />);
+          markers.push(<SolidLine key="hot" points={route} color={COLORS.hotWater} width={Math.max(0.8, scene.trunkThickness)} glow={scene.glow} />);
           if (flow) markers.push(<FlowLine key="hotflow" points={route} color={COLORS.hotWater} speed={scene.flowSpeed} />);
         }
         return (
@@ -562,7 +595,7 @@ function SystemsLayer({ floor, circuits, routeHeight, scene, shared, onSelect }:
           <group key={node.id}>
             {route.length > 1 && (
               <>
-                <SolidLine points={route} color={COLORS.ventilation} width={2} />
+                <SolidLine points={route} color={COLORS.ventilation} width={Math.max(0.8, scene.trunkThickness)} glow={scene.glow} />
                 {flow && <FlowLine points={route} color={COLORS.ventilation} speed={scene.flowSpeed} />}
               </>
             )}
@@ -592,7 +625,7 @@ function SystemsLayer({ floor, circuits, routeHeight, scene, shared, onSelect }:
         const points = trunk.waypoints.map(point => ({ ...point, z }));
         return (
           <group key={trunk.id}>
-            <SolidLine points={points} color={color} width={3.2} />
+            <SolidLine points={points} color={color} width={Math.max(0.8, scene.trunkThickness * 1.6)} glow={scene.glow} />
             {flow && <FlowLine points={points} color={color} speed={scene.flowSpeed} />}
           </group>
         );
@@ -815,24 +848,32 @@ export default function Scene3D({
 }: Props) {
   const scene = useMemo(() => readScene(settings), [settings]);
   const bounds = useMemo(() => floorBounds(floor.walls), [floor.walls]);
+  // Свет/тени следуют за масштабом сцены, camera-риг — нет.
+  const sceneScale = Math.max(0.2, scene.scale / 100);
+  const scaledBounds: Bounds = {
+    x: (bounds.x + bounds.width / 2) + (bounds.x - (bounds.x + bounds.width / 2)) * sceneScale,
+    y: (bounds.y + bounds.height / 2) + (bounds.y - (bounds.y + bounds.height / 2)) * sceneScale,
+    width: bounds.width * sceneScale,
+    height: bounds.height * sceneScale,
+  };
   const rooms = useMemo(
     () => buildRooms({ walls: floor.walls, openings: floor.openings, roomNames: floor.roomNames }).rooms,
     [floor.walls, floor.openings, floor.roomNames],
   );
   return (
-    <div className="scene3d-root">
+    <div className="scene3d-root" data-export-frame="scene3d">
       <Canvas
-        shadows
+        shadows={scene.shadows}
         dpr={[1, scene.quality === 'fast' ? 1 : 1.6]}
         camera={{ fov: 45, near: 0.1, far: 500 }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.ACESFilmicToneMapping;
           gl.toneMappingExposure = 1.15;
         }}
       >
         <CameraRig bounds={bounds} floorId={floor.id} rotation={scene.rotation} tilt={scene.tilt} />
-        <ShadowLight bounds={bounds} />
+        <ShadowLight bounds={scaledBounds} />
         <ambientLight intensity={0.28} />
         <Environment resolution={128} frames={1}>
           <Lightformer form="rect" intensity={1.8} position={[0, 5, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[14, 10, 1]} color="#fff4e6" />
@@ -902,24 +943,62 @@ function SceneBody({
 }) {
   const shared = useSharedResources(scene.wireframe);
   const wallHeight = scene.wallHeight;
+  // Единый масштаб сцены (scene3d.scale %): группа трансформируется
+  // вокруг центра плана, camera-риг не масштабируется.
+  const scale = Math.max(0.2, scene.scale / 100);
+  const centerX = bounds.x + bounds.width / 2;
+  const centerY = bounds.y + bounds.height / 2;
+  // Направление камеры из азимута поворота: стены со стороны камеры —
+  // «передние» (вид домом срезает их, чтобы показать интерьер).
+  const camRad = (scene.rotation * Math.PI) / 180;
+  const camDir = { x: Math.cos(camRad), y: Math.sin(camRad) };
+  const isFrontWall = (wall: Wall): boolean => {
+    const midX = (wall.a.x + wall.b.x) / 2;
+    const midY = (wall.a.y + wall.b.y) / 2;
+    return (midX - centerX) * camDir.x + (midY - centerY) * camDir.y > 0;
+  };
+  // «Срез передних стен (см)»: передние стены укорочены на cutaway см
+  // сверху; «Срезать стены у камеры» убирает передние стены вовсе.
+  const wallHeightOf = (wall: Wall): number =>
+    Math.max(0.3, wallHeight - (isFrontWall(wall) ? scene.cutaway / 100 : 0));
+  const visibleWalls = scene.cutNearWalls ? floor.walls.filter(wall => !isFrontWall(wall)) : floor.walls;
+  // «Разнос по высоте (%)»: мебель в комнате поднимается в порядке
+  // размещения — детерминированно, без случайности.
+  const liftMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (scene.heightSpread <= 0) return map;
+    const step = (scene.heightSpread / 100) * 0.35;
+    for (const room of rooms) {
+      const inRoom = floor.items
+        .filter(item => item.x >= room.bbox.x && item.x <= room.bbox.x + room.bbox.w
+          && item.y >= room.bbox.y && item.y <= room.bbox.y + room.bbox.h)
+        .sort((a, b) => (a.x + a.y) - (b.x + b.y));
+      inRoom.forEach((item, index) => map.set(item.id, index * step));
+    }
+    return map;
+  }, [rooms, floor.items, scene.heightSpread]);
+  const lifted = (item: Item): Item => ({ ...item, z0: item.z0 + (liftMap.get(item.id) ?? 0) });
   return (
-    <>
+    <group scale={[scale, scale, scale]} position={[centerX * (1 - scale), 0, centerY * (1 - scale)]}>
       <FloorMeshes rooms={rooms} bounds={bounds} shared={shared} />
       {scene.grid && <GridLines bounds={bounds} />}
-      <SplitWalls walls={floor.walls} height={wallHeight} shared={shared} onSelect={onSelect} openings={floor.openings} />
-      {floor.walls.map(wall => (
-        <OpeningMeshes key={`${wall.id}-openings`} wall={wall} openings={floor.openings} height={wallHeight} shared={shared} onSelect={onSelect} />
+      {visibleWalls.map(wall => (
+        <SplitWalls key={wall.id} walls={[wall]} height={wallHeightOf(wall)} shared={shared} onSelect={onSelect} openings={floor.openings} />
+      ))}
+      {visibleWalls.map(wall => (
+        <OpeningMeshes key={`${wall.id}-openings`} wall={wall} openings={floor.openings} height={wallHeightOf(wall)} shared={shared} onSelect={onSelect} />
       ))}
       {scene.furniture && floor.items.map(item => {
+        const liftedItem = lifted(item);
         const module = item.module ? normalizeCabinetModule(item.module) : null;
         return module
-          ? <CabinetItemMesh key={item.id} item={item} module={module} shared={shared} onSelect={onSelect} />
-          : <FurnitureMesh key={item.id} item={item} shared={shared} onSelect={onSelect} />;
+          ? <CabinetItemMesh key={item.id} item={liftedItem} module={module} shared={shared} onSelect={onSelect} />
+          : <FurnitureMesh key={item.id} item={liftedItem} shared={shared} onSelect={onSelect} />;
       })}
       <SystemsLayer floor={floor} circuits={circuits} routeHeight={routeHeight} scene={scene} shared={shared} onSelect={onSelect} />
       {showHeatmap && <HeatmapLayer floor={floor} rooms={rooms} />}
       {scene.dimensions && <RoomLabels rooms={rooms} />}
       <HighlightShell selected={selected} floor={floor} shared={shared} />
-    </>
+    </group>
   );
 }
