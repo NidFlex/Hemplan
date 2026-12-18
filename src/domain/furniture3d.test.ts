@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildFurniture, type FurniturePart } from './furniture3d';
+import { shapePolygon } from './shapes';
 import type { Item } from './types';
 
 function item(overrides: Partial<Item> = {}): Item {
@@ -17,6 +18,17 @@ function item(overrides: Partial<Item> = {}): Item {
 function boundsOf(parts: FurniturePart[]) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const part of parts) {
+    if (part.shape === 'prism') {
+      const xs = part.points.map(point => point.x);
+      const ys = part.points.map(point => point.y);
+      minX = Math.min(minX, Math.min(...xs));
+      maxX = Math.max(maxX, Math.max(...xs));
+      minY = Math.min(minY, Math.min(...ys));
+      maxY = Math.max(maxY, Math.max(...ys));
+      minZ = Math.min(minZ, part.z);
+      maxZ = Math.max(maxZ, part.z + part.h);
+      continue;
+    }
     let halfX = 0;
     let halfY = 0;
     let halfZ = 0;
@@ -98,6 +110,59 @@ describe('buildFurniture', () => {
     expect(parts).toHaveLength(1);
     expect(parts[0].shape).toBe('box');
     expect(parts[0].color).toBe('#123456');
+  });
+
+  it('овальный стол: столешница повторяет 2D-контур, а не прямоугольник', () => {
+    const poly = shapePolygon('round', 1.0, 1.6)!;
+    const parts = buildFurniture(item({ kind: 'desk', w: 1.0, h: 1.6, z1: 0.75, poly }));
+    const tops = parts.filter(part => part.shape === 'prism');
+    expect(tops.length).toBeGreaterThanOrEqual(1);
+    const top = tops.find(part => part.tag === 'top') ?? tops[0];
+    expect(top.points).toEqual(poly);
+    // ни одна часть не шире контура
+    const bounds = boundsOf(parts);
+    expect(bounds.minX).toBeGreaterThanOrEqual(-0.01);
+    expect(bounds.maxX).toBeLessThanOrEqual(1.01);
+    expect(bounds.minY).toBeGreaterThanOrEqual(-0.01);
+    expect(bounds.maxY).toBeLessThanOrEqual(1.61);
+    // ножки внутри эллипса
+    const legsParts = parts.filter(part => part.shape === 'cylinder');
+    expect(legsParts).toHaveLength(4);
+  });
+
+  it('Г-образный кухонный гарнитур сохраняет скошенный контур в 3D', () => {
+    const poly = shapePolygon('angled', 3, 1.25, { armRatio: 0.24, armDepthRatio: 0.52 })!;
+    const parts = buildFurniture(item({ kind: 'counter', w: 3, h: 1.25, z1: 0.9, poly }));
+    const prisms = parts.filter(part => part.shape === 'prism');
+    expect(prisms).toHaveLength(2); // корпус + столешница
+    expect(prisms[0].points).toEqual(poly);
+    expect(prisms[1].points).toEqual(poly);
+    expect(prisms.some(part => part.material === 'stone')).toBe(true);
+    const bounds = boundsOf(parts);
+    expect(bounds.maxX).toBeLessThanOrEqual(3.01);
+    expect(bounds.maxY).toBeLessThanOrEqual(1.26);
+  });
+
+  it('П-образный контур тоже экструдируется целиком', () => {
+    const poly = shapePolygon('u', 1.6, 0.8)!;
+    const parts = buildFurniture(item({ kind: 'counter', w: 1.6, h: 0.8, z1: 0.9, poly }));
+    const prisms = parts.filter(part => part.shape === 'prism');
+    expect(prisms.length).toBeGreaterThanOrEqual(1);
+    expect(prisms[0].points).toHaveLength(8);
+  });
+
+  it('ковёр с контуром — призма, без контура — коробка', () => {
+    const withPoly = buildFurniture(item({ kind: 'rug', w: 2, h: 1.4, z1: 0.01, poly: shapePolygon('round', 2, 1.4)! }));
+    expect(withPoly[0].shape).toBe('prism');
+    const withoutPoly = buildFurniture(item({ kind: 'rug', w: 2, h: 1.4, z1: 0.01 }));
+    expect(withoutPoly[0].shape).toBe('box');
+  });
+
+  it('невалидный контур (меньше 3 точек / NaN) — откат к прямоугольнику', () => {
+    const broken = buildFurniture(item({ kind: 'counter', w: 2, h: 1, z1: 0.9, poly: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }));
+    expect(broken.every(part => part.shape !== 'prism')).toBe(true);
+    const nan = buildFurniture(item({ kind: 'counter', w: 2, h: 1, z1: 0.9, poly: [{ x: 0, y: 0 }, { x: NaN, y: 1 }, { x: 1, y: 1 }] }));
+    expect(nan.every(part => part.shape !== 'prism')).toBe(true);
   });
 
   it('скругление не превышает половину минимального размера', () => {

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
-import { buildRooms, clampOpeningOffset, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, translateWall, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
+import { buildRooms, clampOpeningOffset, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
 import { shade } from '../domain/color';
 import { itemSymbol } from './ItemGlyph';
 import ObjectPopup from './ObjectPopup';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { findClashes, resolveItemMove, type PlacementOptions } from '../domain/placement';
+import { clampOpeningsToWalls, moveWallEndpoint, translateWallConnected } from '../domain/wall-editing';
 import { createOrthogonalRouter } from '../domain/routing';
 import { linkColor } from '../domain/network';
 import { systemLegend } from '../domain/legend';
@@ -20,7 +21,7 @@ import {
   prepareRouteSegment,
 } from '../domain/route-editing';
 import type { PrintSystem } from '../domain/print-sheets';
-import type { Circuit, Floor, Item, Node, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
+import type { Circuit, Floor, Item, Node, Opening, Pt, RoutePoint, Shaft, VentNode, Wall, WaterNode } from '../domain/types';
 
 type Tool = 'select' | 'wall' | 'arc' | 'room' | 'contour' | 'poly' | 'measure' | 'delete' | 'route' | 'trunk' | 'place';
 type RouteKind = 'link' | 'water' | 'drain' | 'vent' | 'trunk';
@@ -40,10 +41,12 @@ export type Selection =
   | null;
 type Gesture =
   | { kind: 'pan'; x: number; y: number; centerX: number; centerY: number }
-  | { kind: 'move-wall'; id: string; start: Pt; origin: Wall }
-  | { kind: 'move-item'; id: string; start: Pt; origin: Pt }
+  | { kind: 'move-wall'; id: string; start: Pt; origin: Wall; originWalls: Wall[] }
+  | { kind: 'wall-endpoint'; id: string; end: 'a' | 'b'; start: Pt; originWalls: Wall[] }
+  | { kind: 'move-item'; id: string; start: Pt; origin: Pt; clientStart: { x: number; y: number }; moved: boolean }
   | { kind: 'move-opening'; id: string; grabOffset: number }
   | { kind: 'resize-item'; id: string; corner: number; start: Pt; origin: { x: number; y: number; w: number; h: number; rot: number } }
+  | { kind: 'poly-vertex'; id: string; index: number; origin: Item }
   | { kind: 'move-node'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-water'; id: string; start: Pt; origin: Pt }
   | { kind: 'move-vent'; id: string; start: Pt; origin: Pt }
@@ -393,6 +396,17 @@ export default function Plan2D({
   const [placementRotationState, setPlacementRotationState] = useState<{ entryId: string | null; degrees: number }>({ entryId: null, degrees: 0 });
   const placementRotation = placement?.id === placementRotationState.entryId ? placementRotationState.degrees : 0;
   const [placePointer, setPlacePointer] = useState<Pt | null>(null);
+  const [popupSize, setPopupSize] = useState({ w: 240, h: 320 });
+  // Реальный размер панели объекта: позиционируем по фактическим габаритам,
+  // а не по максимальным, чтобы панель точнее помещалась рядом с объектом.
+  useLayoutEffect(() => {
+    const el = svgRef.current?.parentElement?.querySelector<HTMLElement>('.object-popup');
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
+    setPopupSize(prev => (prev.w === w && prev.h === h ? prev : { w, h }));
+  }, [selected, tool, interacting, floor]);
 
   const placementGhost = useMemo(() => {
     if (tool !== 'place' || !placement || !placePointer) return null;
@@ -414,10 +428,26 @@ export default function Plan2D({
       const result = resolveItemMove(floor, candidate, { x: candidate.x, y: candidate.y }, placementOptions);
       return {
         kind: 'item' as const,
-        x: result.x, y: result.y, rot: result.rot, ok: result.ok,
+        x: result.x, y: result.y, rot: result.rot, ok: result.ok, clash: Boolean(result.clash),
         w: placement.width, h: placement.depth, itemKind: placement.itemKind,
         poly: placement.poly,
       };
+    }
+    if (placement.kind === 'opening') {
+      let nearest: { wall: Wall; offset: number; distance: number } | null = null;
+      for (const wall of floor.walls) {
+        const projection = projectPointToWall(placePointer, wall);
+        if (!nearest || projection.distance < nearest.distance) {
+          nearest = { wall, offset: projection.offset, distance: projection.distance };
+        }
+      }
+      if (!nearest || nearest.distance > 0.4) {
+        return { kind: 'opening' as const, ok: false, wallId: '', offset: 0, width: placement.width, openingType: placement.openingType };
+      }
+      const length = wallFrame(nearest.wall).length;
+      const width = Math.min(placement.width, length);
+      const offset = Math.max(width / 2, Math.min(length - width / 2, nearest.offset));
+      return { kind: 'opening' as const, ok: true, wallId: nearest.wall.id, offset, width, openingType: placement.openingType };
     }
     return { kind: 'point' as const, x: snap(placePointer.x, gridStep), y: snap(placePointer.y, gridStep), ok: true };
   }, [tool, placement, placePointer, floor, gridStep, placementRotation, placementOptions]);
@@ -966,6 +996,14 @@ export default function Plan2D({
     const id = target.dataset.id;
     if (!kind || !id) return;
     onSelect({ kind: kind as NonNullable<Selection>['kind'], id });
+    const polyVertex = (event.target as Element).closest<SVGElement>('[data-poly-vertex]')?.dataset.polyVertex;
+    if (polyVertex !== undefined && kind === 'item') {
+      const item = floor.items.find(candidate => candidate.id === id);
+      if (item && !item.locked && item.poly) {
+        gestureRef.current = { kind: 'poly-vertex', id, index: Number(polyVertex), origin: item };
+        return;
+      }
+    }
     const resizeCorner = (event.target as Element).closest<SVGElement>('[data-resize-corner]')?.dataset.resizeCorner;
     if (resizeCorner !== undefined && kind === 'item') {
       const item = floor.items.find(candidate => candidate.id === id);
@@ -984,13 +1022,18 @@ export default function Plan2D({
       const item = floor.items.find(candidate => candidate.id === id);
       if (item && !item.locked) {
         setPlacementMessage('');
-        gestureRef.current = { kind: 'move-item', id, start: point, origin: { x: item.x, y: item.y } };
+        gestureRef.current = { kind: 'move-item', id, start: point, origin: { x: item.x, y: item.y }, clientStart: { x: event.clientX, y: event.clientY }, moved: false };
       }
     } else if (kind === 'wall') {
       const wall = floor.walls.find(candidate => candidate.id === id);
       if (wall) {
+        const wallEnd = (event.target as Element).closest<SVGElement>('[data-wall-end]')?.dataset.wallEnd;
+        if ((wallEnd === 'a' || wallEnd === 'b') && !wall.arcMid) {
+          gestureRef.current = { kind: 'wall-endpoint', id, end: wallEnd, start: point, originWalls: floor.walls };
+          return;
+        }
         const center = wallCenter(wall);
-        gestureRef.current = { kind: 'move-wall', id, start: point, origin: wall };
+        gestureRef.current = { kind: 'move-wall', id, start: point, origin: wall, originWalls: floor.walls };
         setWallMovementPreview({
           start: center,
           end: center,
@@ -1068,10 +1111,12 @@ export default function Plan2D({
     if (gesture.kind === 'move-wall') {
       const dx = snap(point.x - gesture.start.x, gridStep);
       const dy = snap(point.y - gesture.start.y, gridStep);
-      const moved = translateWall(gesture.origin, { x: dx, y: dy });
+      const walls = translateWallConnected(gesture.originWalls, gesture.id, { x: dx, y: dy });
+      const moved = walls.find(wall => wall.id === gesture.id)!;
       onChange(current => ({
         ...current,
-        walls: current.walls.map(wall => wall.id === gesture.id ? moved : wall),
+        walls,
+        openings: clampOpeningsToWalls(current.openings, walls),
       }), { skipHistory: true });
       setWallMovementPreview({
         start: wallCenter(gesture.origin),
@@ -1081,6 +1126,16 @@ export default function Plan2D({
         length: wallFrame(gesture.origin).length,
         committed: false,
       });
+      return;
+    }
+    if (gesture.kind === 'wall-endpoint') {
+      const target = { x: snap(point.x, gridStep), y: snap(point.y, gridStep) };
+      const walls = moveWallEndpoint(gesture.originWalls, gesture.id, gesture.end, target, getSnapTolerance());
+      onChange(current => ({
+        ...current,
+        walls,
+        openings: clampOpeningsToWalls(current.openings, walls),
+      }), { skipHistory: true });
       return;
     }
     if (gesture.kind === 'draw-wall') {
@@ -1142,12 +1197,19 @@ export default function Plan2D({
       const dy = point.y - gesture.start.y;
       const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
       const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
-      const rawW = gesture.corner === 0 || gesture.corner === 3 ? origin.w - lx : origin.w + lx;
-      const rawH = gesture.corner === 0 || gesture.corner === 1 ? origin.h - ly : origin.h + ly;
+      // 0–3 — углы, 4–7 — середины сторон (верх/право/низ/лево):
+      // стороны тянут только один габарит, круглые предметы растягиваются в овал.
+      const corner = gesture.corner;
+      const isLeft = corner === 0 || corner === 3 || corner === 7;
+      const isRight = corner === 1 || corner === 2 || corner === 5;
+      const isTop = corner === 0 || corner === 1 || corner === 4;
+      const isBottom = corner === 2 || corner === 3 || corner === 6;
+      const rawW = isLeft ? origin.w - lx : isRight ? origin.w + lx : origin.w;
+      const rawH = isTop ? origin.h - ly : isBottom ? origin.h + ly : origin.h;
       const w = Math.max(0.1, rawW);
       const h = Math.max(0.1, rawH);
-      const sx = gesture.corner === 0 || gesture.corner === 3 ? origin.w - w : 0;
-      const sy = gesture.corner === 0 || gesture.corner === 1 ? origin.h - h : 0;
+      const sx = isLeft ? origin.w - w : 0;
+      const sy = isTop ? origin.h - h : 0;
       const cos = Math.cos(origin.rot * Math.PI / 180);
       const sin = Math.sin(origin.rot * Math.PI / 180);
       onChange(current => ({
@@ -1158,10 +1220,47 @@ export default function Plan2D({
       }), { skipHistory: true });
       return;
     }
+    if (gesture.kind === 'poly-vertex') {
+      const item = floor.items.find(candidate => candidate.id === gesture.id);
+      if (!item || !item.poly) return;
+      const cx = item.x + item.w / 2;
+      const cy = item.y + item.h / 2;
+      const angle = -item.rot * Math.PI / 180;
+      const dx = point.x - cx;
+      const dy = point.y - cy;
+      const lx = dx * Math.cos(angle) - dy * Math.sin(angle) + item.w / 2;
+      const ly = dx * Math.sin(angle) + dy * Math.cos(angle) + item.h / 2;
+      const poly = item.poly.map((vertex, index) => index === gesture.index
+        ? { x: snap(lx, gridStep), y: snap(ly, gridStep) }
+        : vertex);
+      const minX = Math.min(...poly.map(vertex => vertex.x));
+      const minY = Math.min(...poly.map(vertex => vertex.y));
+      const maxX = Math.max(...poly.map(vertex => vertex.x));
+      const maxY = Math.max(...poly.map(vertex => vertex.y));
+      const cos = Math.cos(item.rot * Math.PI / 180);
+      const sin = Math.sin(item.rot * Math.PI / 180);
+      onChange(current => ({
+        ...current,
+        items: current.items.map(candidate => candidate.id === gesture.id ? {
+          ...candidate,
+          x: item.x + minX * cos - minY * sin,
+          y: item.y + minX * sin + minY * cos,
+          w: Math.max(0.1, maxX - minX),
+          h: Math.max(0.1, maxY - minY),
+          poly: poly.map(vertex => ({ x: vertex.x - minX, y: vertex.y - minY })),
+        } : candidate),
+      }), { skipHistory: true });
+      return;
+    }
     if (gesture.kind === 'draw-room' || gesture.kind === 'draw-contour') return;
     const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
     const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
     if (gesture.kind === 'move-item') {
+      // Клик без.drag не должен двигать объект (в т.ч. магнитом к стене).
+      if (!gesture.moved) {
+        if (Math.hypot(event.clientX - gesture.clientStart.x, event.clientY - gesture.clientStart.y) < 4) return;
+        gesture.moved = true;
+      }
       const item = floor.items.find(candidate => candidate.id === gesture.id);
       if (!item) return;
       const result = resolveItemMove(floor, item, { x, y }, placementOptions);
@@ -1238,11 +1337,17 @@ export default function Plan2D({
     setDrawingPreview(null);
     setMeasurePreview(null);
     if (!gesture) return;
+    // Жесты, которые меняют план только промежуточными кадрами (skipHistory),
+    // фиксируются в истории один раз в конце — отмена возвращает сразу к началу жеста.
+    if (['resize-item', 'poly-vertex', 'move-node', 'move-water', 'move-vent', 'move-shaft', 'move-route-vertex', 'move-route-segment'].includes(gesture.kind)) {
+      onChange(current => current);
+    }
     if (gesture.kind === 'move-wall') {
       const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
       const dx = snap(point.x - gesture.start.x, gridStep);
       const dy = snap(point.y - gesture.start.y, gridStep);
-      const moved = translateWall(gesture.origin, { x: dx, y: dy });
+      const walls = translateWallConnected(gesture.originWalls, gesture.id, { x: dx, y: dy });
+      const moved = walls.find(wall => wall.id === gesture.id)!;
       const currentWall = floor.walls.find(wall => wall.id === gesture.id);
       const isAtOrigin = currentWall &&
         currentWall.a.x === gesture.origin.a.x && currentWall.a.y === gesture.origin.a.y &&
@@ -1255,7 +1360,8 @@ export default function Plan2D({
       }
       onChange(current => ({
         ...current,
-        walls: current.walls.map(wall => wall.id === gesture.id ? moved : wall),
+        walls,
+        openings: clampOpeningsToWalls(current.openings, walls),
       }));
       setWallMovementPreview(dx === 0 && dy === 0 ? null : {
           start: wallCenter(gesture.origin),
@@ -1265,6 +1371,21 @@ export default function Plan2D({
           length: wallFrame(gesture.origin).length,
           committed: true,
         });
+      return;
+    }
+    if (gesture.kind === 'wall-endpoint') {
+      const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
+      const target = { x: snap(point.x, gridStep), y: snap(point.y, gridStep) };
+      const walls = moveWallEndpoint(gesture.originWalls, gesture.id, gesture.end, target, getSnapTolerance());
+      const originWall = gesture.originWalls.find(wall => wall.id === gesture.id);
+      const nextEnd = gesture.end === 'a' ? walls.find(wall => wall.id === gesture.id)!.a : walls.find(wall => wall.id === gesture.id)!.b;
+      const prevEnd = originWall && (gesture.end === 'a' ? originWall.a : originWall.b);
+      if (prevEnd && prevEnd.x === nextEnd.x && prevEnd.y === nextEnd.y) return;
+      onChange(current => ({
+        ...current,
+        walls,
+        openings: clampOpeningsToWalls(current.openings, walls),
+      }));
       return;
     }
     if (gesture.kind === 'move-opening') {
@@ -1283,6 +1404,7 @@ export default function Plan2D({
       return;
     }
     if (gesture.kind === 'move-item') {
+      if (!gesture.moved) return;
       const point = getWorldPoint(event.currentTarget, event.clientX, event.clientY);
       const x = snap(gesture.origin.x + point.x - gesture.start.x, gridStep);
       const y = snap(gesture.origin.y + point.y - gesture.start.y, gridStep);
@@ -1291,6 +1413,7 @@ export default function Plan2D({
       const result = resolveItemMove(floor, item, { x, y }, placementOptions);
       if (!result.ok && !result.unlocked) {
         setPlacementMessage('Перемещение заблокировано: столкновение со стеной или предметом');
+        onChange(current => current);
         return;
       }
       const host = result.surfaceId ? floor.items.find(candidate => candidate.id === result.surfaceId) : undefined;
@@ -1558,29 +1681,68 @@ export default function Plan2D({
     onNotify?.(`Дубликат: ${copy.label}`);
   }
 
-  let menuCenter: { x: number; y: number; title: string } | null = null;
+  // Габариты выделенного объекта в мировых координатах — панель встаёт рядом,
+  // а не поверх объекта.
+  let menuBounds: { x: number; y: number; w: number; h: number } | null = null;
   if (selected && tool === 'select' && !interacting) {
+    const pointBounds = (point: Pt) => ({ x: point.x - 0.15, y: point.y - 0.15, w: 0.3, h: 0.3 });
     if (selectedOpening) {
       const wall = floor.walls.find(candidate => candidate.id === selectedOpening.wallId);
-      if (wall) menuCenter = { ...openingCenter(wall, selectedOpening), title: selectedOpening.label || selectedOpening.type };
+      if (wall) {
+        const [start, end] = openingEndpoints(wall, selectedOpening);
+        const swing = openingSwing(wall, selectedOpening);
+        menuBounds = polyBounds([start, end, swing.hinge, swing.jamb, swing.leaf]);
+      }
     } else if (selectedWall) {
-      const middle = wallPointAt(selectedWall, wallFrame(selectedWall).length / 2);
-      menuCenter = { ...middle, title: selectedWall.kind };
-    } else if (selectedItem) menuCenter = { x: selectedItem.x + selectedItem.w / 2, y: selectedItem.y + selectedItem.h / 2, title: selectedItem.label };
-    else if (selectedNode) menuCenter = { x: selectedNode.x, y: selectedNode.y, title: selectedNode.label };
-    else if (selectedWaterNode) menuCenter = { x: selectedWaterNode.x, y: selectedWaterNode.y, title: selectedWaterNode.note || 'Точка воды' };
-    else if (selectedVentNode) menuCenter = { x: selectedVentNode.x, y: selectedVentNode.y, title: selectedVentNode.note || 'Узел вентиляции' };
-    else if (selectedShaft) menuCenter = { x: selectedShaft.x, y: selectedShaft.y, title: selectedShaft.label };
+      menuBounds = polyBounds(wallPolygon(selectedWall));
+    } else if (selectedItem) {
+      menuBounds = polyBounds(rectPolygon(selectedItem));
+    } else if (selectedNode) menuBounds = pointBounds(selectedNode);
+    else if (selectedWaterNode) menuBounds = pointBounds(selectedWaterNode);
+    else if (selectedVentNode) menuBounds = pointBounds(selectedVentNode);
+    else if (selectedShaft) menuBounds = pointBounds(selectedShaft);
     else if (selectedTrunk && selectedTrunk.waypoints.length) {
-      const middle = selectedTrunk.waypoints[Math.floor(selectedTrunk.waypoints.length / 2)];
-      menuCenter = { x: middle.x, y: middle.y, title: selectedTrunk.label };
+      menuBounds = polyBounds(selectedTrunk.waypoints);
     }
   }
   const svgRect = svgRef.current?.getBoundingClientRect();
-  const menuPosition = menuCenter && svgRect ? {
-    left: Math.max(8, Math.min(((menuCenter.x - view.x) / view.w) * svgRect.width + 16, svgRect.width - 250)),
-    top: Math.max(8, Math.min(((menuCenter.y - view.y) / view.h) * svgRect.height - 10, svgRect.height - 330)),
-  } : null;
+  const menuPosition = (() => {
+    if (!menuBounds || !svgRect) return null;
+    const POPUP_W = popupSize.w;
+    const POPUP_H = popupSize.h;
+    const GAP = 12;
+    const MARGIN = 8;
+    const sx = ((menuBounds.x - view.x) / view.w) * svgRect.width;
+    const sy = ((menuBounds.y - view.y) / view.h) * svgRect.height;
+    const sw = (menuBounds.w / view.w) * svgRect.width;
+    const sh = (menuBounds.h / view.h) * svgRect.height;
+    const centerY = sy + sh / 2 - POPUP_H / 2;
+    const centerX = sx + sw / 2 - POPUP_W / 2;
+    // Четыре стороны без зажима: такая панель НИКОГДА не перекрывает объект
+    // (она целиком за пределами его габаритов). Из них выбираем сторону с
+    // наименьшим выходом за пределы холста — объект и его ручки всегда доступны.
+    const candidates = [
+      { left: sx + sw + GAP, top: centerY },
+      { left: sx - GAP - POPUP_W, top: centerY },
+      { left: centerX, top: sy + sh + GAP },
+      { left: centerX, top: sy - GAP - POPUP_H },
+    ];
+    const overflow = (pos: { left: number; top: number }) =>
+      Math.max(0, MARGIN - pos.left)
+      + Math.max(0, pos.left + POPUP_W - (svgRect.width - MARGIN))
+      + Math.max(0, MARGIN - pos.top)
+      + Math.max(0, pos.top + POPUP_H - (svgRect.height - MARGIN));
+    let best = candidates[0];
+    let bestScore = overflow(best);
+    for (const candidate of candidates.slice(1)) {
+      const value = overflow(candidate);
+      if (value < bestScore) {
+        best = candidate;
+        bestScore = value;
+      }
+    }
+    return best;
+  })();
   const wallDrawingMetrics = drawingPreview ? {
     dx: drawingPreview.end.x - drawingPreview.start.x,
     dy: drawingPreview.end.y - drawingPreview.start.y,
@@ -1742,14 +1904,14 @@ export default function Plan2D({
             onSelect(null);
             return;
           }
-          if (tool === 'place' && (event.key === 'q' || event.key === 'Q')) {
+          if (tool === 'place' && event.code === 'KeyQ') {
             if (placement) setPlacementRotationState(current => ({
               entryId: placement.id,
               degrees: (current.entryId === placement.id ? current.degrees : 0) - 15,
             }));
             event.preventDefault();
           }
-          if (tool === 'place' && (event.key === 'e' || event.key === 'E')) {
+          if (tool === 'place' && event.code === 'KeyE') {
             if (placement) setPlacementRotationState(current => ({
               entryId: placement.id,
               degrees: (current.entryId === placement.id ? current.degrees : 0) + 15,
@@ -1757,10 +1919,10 @@ export default function Plan2D({
             event.preventDefault();
           }
           if (event.key === 'Delete' || event.key === 'Backspace') deleteSelected();
-          if ((event.key === 'q' || event.key === 'Q') && selectedItem) {
+          if (event.code === 'KeyQ' && selectedItem) {
             onChange(current => ({ ...current, items: current.items.map(item => item.id === selectedItem.id ? { ...item, rot: item.rot - 15 } : item) }));
           }
-          if ((event.key === 'e' || event.key === 'E') && selectedItem) {
+          if (event.code === 'KeyE' && selectedItem) {
             onChange(current => ({ ...current, items: current.items.map(item => item.id === selectedItem.id ? { ...item, rot: item.rot + 15 } : item) }));
           }
         }}
@@ -1837,6 +1999,33 @@ export default function Plan2D({
             </g>
           );
         })}
+        {selectedWall && !selectedWall.arcMid && tool === 'select' && (() => {
+          const frame = wallFrame(selectedWall);
+          const mid = wallPointAt(selectedWall, frame.length / 2);
+          return (
+            <g data-kind="wall" data-id={selectedWall.id}>
+              <text className="plan-dimension" x={mid.x} y={mid.y - 0.14} textAnchor="middle" pointerEvents="none">
+                {frame.length.toFixed(2)} м · тяните конец, чтобы изменить длину
+              </text>
+              {(['a', 'b'] as const).map(end => {
+                const point = end === 'a' ? selectedWall.a : selectedWall.b;
+                return (
+                  <circle
+                    key={end}
+                    data-wall-end={end}
+                    cx={point.x}
+                    cy={point.y}
+                    r="0.07"
+                    fill="#101825"
+                    stroke={colors.itemSelected}
+                    strokeWidth="0.03"
+                    style={{ cursor: 'crosshair' }}
+                  />
+                );
+              })}
+            </g>
+          );
+        })()}
         {drawingPreview && (() => {
           const dx = drawingPreview.end.x - drawingPreview.start.x;
           const dy = drawingPreview.end.y - drawingPreview.start.y;
@@ -2084,17 +2273,38 @@ export default function Plan2D({
                 {legendVisibility.conflicts && clashIds.has(item.id) && (
                   <rect x="-0.02" y="-0.02" width={item.w + 0.04} height={item.h + 0.04} fill="#ff3d8a" fillOpacity=".16" stroke="#ff3d8a" strokeWidth="0.03" pointerEvents="none" />
                 )}
-                {isSelected && tool === 'select' && !item.locked && ([0, 1, 2, 3] as const).map(corner => (
-                  <rect
-                    key={corner}
-                    data-resize-corner={corner}
-                    x={(corner === 1 || corner === 2 ? item.w : 0) - 0.05}
-                    y={(corner === 2 || corner === 3 ? item.h : 0) - 0.05}
-                    width="0.1"
-                    height="0.1"
+                {isSelected && tool === 'select' && !item.locked && ([0, 1, 2, 3, 4, 5, 6, 7] as const).map(corner => {
+                  const hx = corner === 1 || corner === 2 || corner === 5 ? item.w
+                    : corner === 4 || corner === 6 ? item.w / 2 : 0;
+                  const hy = corner === 2 || corner === 3 || corner === 6 ? item.h
+                    : corner === 5 || corner === 7 ? item.h / 2 : 0;
+                  const isEdge = corner >= 4;
+                  return (
+                    <rect
+                      key={corner}
+                      data-resize-corner={corner}
+                      x={hx - 0.05}
+                      y={hy - 0.05}
+                      width="0.1"
+                      height="0.1"
+                      rx={isEdge ? 0.05 : 0}
+                      fill="#101825"
+                      stroke={colors.itemSelected}
+                      strokeWidth="0.025"
+                    />
+                  );
+                })}
+                {isSelected && tool === 'select' && !item.locked && item.poly && item.poly.map((vertex, index) => (
+                  <circle
+                    key={`poly-${index}`}
+                    data-poly-vertex={index}
+                    cx={vertex.x}
+                    cy={vertex.y}
+                    r="0.06"
                     fill="#101825"
                     stroke={colors.itemSelected}
                     strokeWidth="0.025"
+                    style={{ cursor: 'crosshair' }}
                   />
                 ))}
               </g>
@@ -2244,13 +2454,28 @@ export default function Plan2D({
               {placementGhost.poly
                 ? <polygon points={polygonPoints(placementGhost.poly)} fill={itemColor(placementGhost.itemKind)} fillOpacity=".5" />
                 : <rect width={placementGhost.w} height={placementGhost.h} rx="0.035" fill={itemColor(placementGhost.itemKind)} fillOpacity=".5" />}
-              <rect x="-0.02" y="-0.02" width={placementGhost.w + 0.04} height={placementGhost.h + 0.04} fill="none" stroke={placementGhost.ok ? colors.vent : '#ff3d8a'} strokeWidth="0.035" strokeDasharray=".1 .07" />
+              <rect x="-0.02" y="-0.02" width={placementGhost.w + 0.04} height={placementGhost.h + 0.04} fill="none" stroke={placementGhost.ok && !placementGhost.clash ? colors.vent : '#ff3d8a'} strokeWidth="0.035" strokeDasharray=".1 .07" />
             </g>
           </g>
         )}
         {placementGhost && placementGhost.kind === 'point' && (
           <circle cx={placementGhost.x} cy={placementGhost.y} r="0.09" fill="none" stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />
         )}
+        {placementGhost && placementGhost.kind === 'opening' && (() => {
+          const wall = floor.walls.find(candidate => candidate.id === placementGhost.wallId);
+          if (!wall) {
+            return <circle cx={placePointer?.x ?? 0} cy={placePointer?.y ?? 0} r="0.09" fill="none" stroke="#ff3d8a" strokeWidth="0.03" strokeDasharray=".08 .06" pointerEvents="none" />;
+          }
+          const ghost: Opening = { id: 'ghost', wallId: wall.id, type: placementGhost.openingType, offset: placementGhost.offset, width: placementGhost.width, height: 2.05, sill: 0 };
+          const [start, end] = openingEndpoints(wall, ghost);
+          return (
+            <g pointerEvents="none" opacity="0.85">
+              <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors.itemSelected} strokeWidth={wall.thickness + 0.03} strokeOpacity="0.45" />
+              <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors.itemSelected} strokeWidth="0.03" strokeDasharray=".1 .07" />
+              <text className="plan-dimension" x={(start.x + end.x) / 2} y={(start.y + end.y) / 2 - 0.16} textAnchor="middle">{Math.round(placementGhost.width * 100)} см</text>
+            </g>
+          );
+        })()}
 
         {roomPreview && roomPreview.length > 0 && (
           <g pointerEvents="none">
@@ -2365,7 +2590,7 @@ export default function Plan2D({
             <ol>
               <li><b>Мастер проекта</b>: шаблон, габариты, названия помещений и инженерия по шагам.</li>
               <li>Или начертите контур сами: <b>Стена</b> показывает длину, смещения и угол при рисовании; готовую стену можно перетащить в режиме выбора, сохраняя её форму. <b>Комната</b> строится по вершинам с привязкой и живыми размерами, замыкается кликом по первой точке.</li>
-              <li>Затем <b>Каталог</b>: мебель и инженерные точки с призраком размещения; проводку соберёт «Авторазводка».</li>
+              <li>Затем <b>Мебель и техника</b>: мебель, двери и инженерные точки с призраком размещения; проводку соберёт «Авторазводка».</li>
             </ol>
             <div className="plan-empty-actions">
               <button type="button" onClick={onOpenWizard}>Мастер проекта</button>
@@ -2377,8 +2602,8 @@ export default function Plan2D({
         )}
         {floor.walls.length > 0 && floor.items.length === 0 && floor.nodes.length === 0 && !emptyHintDismissed && (
           <div className="plan-empty-hint compact">
-            <span>Контур готов — добавьте мебель и точки из каталога; инженерию соберут «Авторазводка» и «Автокомплект ВК/ОВ».</span>
-            <button type="button" onClick={onOpenCatalog}>Открыть каталог</button>
+            <span>Контур готов — добавьте мебель, двери и точки из каталога; инженерию соберут «Авторазводка» и «Автокомплект ВК/ОВ».</span>
+            <button type="button" onClick={onOpenCatalog}>Открыть каталог мебели</button>
             <button type="button" className="ghost" aria-label="Скрыть подсказку" onClick={() => setEmptyHintDismissed(true)}>×</button>
           </div>
         )}
@@ -2436,7 +2661,7 @@ export default function Plan2D({
                       ? 'Кликните по магистрали, чтобы изменить уровень и состав'
                       : tool === 'route'
                         ? 'Тяните участок или колено · клик рядом с трассой добавляет колено'
-                        : 'Пробел + перетаскивание — панорама · колесо — масштаб'}</span>
+                        : `Стрелки — сдвиг на ${gridStep > 0 ? `${Math.round(gridStep * 100)} см` : '1 см'} · Shift+стрелки — ×10 · Пробел+тяга — панорама · колесо — масштаб`}</span>
         {tool === 'room' && roomPreview && (
           <>
             <button type="button" className="plan-drawing-finish" disabled={roomPreview.length < 3} onClick={finishRoom}>Завершить комнату</button>
@@ -2465,7 +2690,7 @@ export default function Plan2D({
             {librarySaved ? 'В библиотеке проекта' : 'Сохранить в мою библиотеку'}
           </button>
         )}
-        {selectedItem && <span>{selectedItem.label} · {selectedItem.w.toFixed(2)} × {selectedItem.h.toFixed(2)} м · Q/E — поворот</span>}
+        {selectedItem && <span>{selectedItem.label} · {selectedItem.w.toFixed(2)} × {selectedItem.h.toFixed(2)} м · Q/E — поворот · стрелки — сдвиг на {gridStep > 0 ? `${Math.round(gridStep * 100)} см` : '1 см'}</span>}
         {selectedNode && <span>{selectedNode.label} · h={selectedNode.h.toFixed(2)} м</span>}
         {selectedWaterNode && <span>{selectedWaterNode.note || selectedWaterNode.type} · h={selectedWaterNode.h.toFixed(2)} м</span>}
         {selectedVentNode && <span>{selectedVentNode.note || selectedVentNode.type} · h={selectedVentNode.h.toFixed(2)} м</span>}

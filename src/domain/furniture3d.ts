@@ -1,4 +1,4 @@
-import type { Item } from './types';
+import type { Item, Pt } from './types';
 
 /**
  * Реалистичные параметрические модели мебели для 3D-сцены.
@@ -43,7 +43,25 @@ export type SpherePart = {
   material: MaterialKey;
 };
 
-export type FurniturePart = BoxPart | CylinderPart | SpherePart;
+/**
+ * Призма — тело, выдавленное из 2D-контура предмета (item.poly).
+ * points — контур в локальных координатах плана (как в Plan2D),
+ * z — низ тела, h — высота. Экструдируется вверх по Z.
+ */
+export type PrismPart = {
+  shape: 'prism';
+  points: Pt[];
+  /** центр габарита контура (для подсветки/тестов) */
+  x: number; y: number;
+  /** низ призмы по Z */
+  z: number;
+  h: number;
+  color: string;
+  material: MaterialKey;
+  tag?: string;
+};
+
+export type FurniturePart = BoxPart | CylinderPart | SpherePart | PrismPart;
 
 const clampSize = (value: number) => Math.max(0.005, value);
 
@@ -83,6 +101,43 @@ function sphere(
   return { shape: 'sphere', x, y, z, radius: Math.max(0.004, radius), color, material };
 }
 
+/** Валидный 2D-контур предмета (то же, что рисует Plan2D). */
+export function validFootprint(item: Item): Pt[] | null {
+  const poly = item.poly;
+  if (!poly || poly.length < 3) return null;
+  if (!poly.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))) return null;
+  return poly;
+}
+
+function footprintCenter(points: Pt[]): { x: number; y: number } {
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+function prism(
+  points: Pt[], z: number, h: number,
+  color: string, material: MaterialKey, tag?: string,
+): PrismPart {
+  const center = footprintCenter(points);
+  return {
+    shape: 'prism',
+    points,
+    x: center.x, y: center.y,
+    z, h: clampSize(h),
+    color, material, tag,
+  };
+}
+
+/** Контур, уменьшенный в factor раз вокруг центра габарита (для внутренних полостей). */
+function scaleFootprint(points: Pt[], factor: number): Pt[] {
+  const center = footprintCenter(points);
+  return points.map(point => ({
+    x: center.x + (point.x - center.x) * factor,
+    y: center.y + (point.y - center.y) * factor,
+  }));
+}
+
 const WOOD_DARK = '#5b4636';
 const WOOD_OAK = '#c29262';
 const VENEER = '#d3b183';
@@ -109,6 +164,8 @@ export function buildFurniture(item: Item): FurniturePart[] {
   const d = Math.max(0.05, item.h);
   const height = Math.max(0.03, item.z1 - item.z0);
   const color = item.color;
+  /** 2D-контур предмета — 3D-тело строится по нему, а не по прямоугольнику */
+  const poly = validFootprint(item);
 
   switch (item.kind) {
     case 'sofa': {
@@ -158,11 +215,16 @@ export function buildFurniture(item: Item): FurniturePart[] {
     case 'desk':
     case 'table': {
       const topH = 0.04;
-      const parts: FurniturePart[] = [
-        box(w / 2, d / 2, height - topH / 2, w + 0.02, d + 0.02, topH, WOOD_OAK, 'wood', 0.01),
-        ...legs(w, d, height - topH, 0.06, 0.028),
-      ];
-      return parts;
+      const legH = height - topH;
+      const legR = Math.min(0.028, Math.max(0.008, Math.min(w, d) * 0.12));
+      // ножки внутри контура (доли габарита, а не фиксированный отступ от углов)
+      const legXs = [w * 0.22, w * 0.78];
+      const legYs = [d * 0.22, d * 0.78];
+      const footLegs = legXs.flatMap(x => legYs.map(y => cylinder(x, y, legH / 2, legR, legH, METAL_LEG, 'metal')));
+      const top = poly
+        ? prism(poly, height - topH, topH, WOOD_OAK, 'wood', 'top')
+        : box(w / 2, d / 2, height - topH / 2, w + 0.02, d + 0.02, topH, WOOD_OAK, 'wood', 0.01);
+      return [top, ...footLegs];
     }
     case 'chair': {
       const seatH = Math.min(0.45, height * 0.55);
@@ -283,17 +345,40 @@ export function buildFurniture(item: Item): FurniturePart[] {
     }
     case 'counter': {
       const topH = Math.min(0.04, height * 0.2);
-      return [
-        box(w / 2, d / 2, (height - topH) / 2, w, d, height - topH, VENEER, 'wood'),
-        box(w / 2, d / 2, height - topH / 2, w + 0.02, d + 0.02, topH, STONE_DARK, 'stone'),
-      ];
+      const bodyH = height - topH;
+      return poly
+        ? [
+          prism(poly, 0, bodyH, VENEER, 'wood', 'body'),
+          prism(poly, bodyH, topH, STONE_DARK, 'stone', 'top'),
+        ]
+        : [
+          box(w / 2, d / 2, bodyH / 2, w, d, bodyH, VENEER, 'wood'),
+          box(w / 2, d / 2, height - topH / 2, w + 0.02, d + 0.02, topH, STONE_DARK, 'stone'),
+        ];
     }
     case 'rug': {
-      return [box(w / 2, d / 2, 0.005, w, d, 0.01, color ?? '#a8b2c4', 'fabric')];
+      return [poly
+        ? prism(poly, 0, 0.01, color ?? '#a8b2c4', 'fabric')
+        : box(w / 2, d / 2, 0.005, w, d, 0.01, color ?? '#a8b2c4', 'fabric')];
+    }
+    case 'tub': {
+      const inner = 0.1;
+      const bodyH = Math.max(0.05, height - 0.08);
+      return poly
+        ? [
+          prism(poly, 0, bodyH, PORCELAIN, 'porcelain'),
+          prism(scaleFootprint(poly, Math.max(0.5, 1 - (inner * 2) / Math.max(w, d))), bodyH, 0.08, '#e3e6e4', 'porcelain'),
+        ]
+        : [
+          box(w / 2, d / 2, height / 2, w, d, height, PORCELAIN, 'porcelain', 0.04),
+          box(w / 2, d / 2, height - 0.04, w - inner * 2, d - inner * 2, 0.08, '#e3e6e4', 'porcelain', 0.03),
+        ];
     }
     default: {
       const base = color ?? (item.kind === 'solid' ? '#9b6bff' : WOOD_OAK);
-      return [box(w / 2, d / 2, height / 2, w, d, height, base, item.kind === 'solid' ? 'matte' : 'wood')];
+      return [poly
+        ? prism(poly, 0, height, base, item.kind === 'solid' ? 'matte' : 'wood')
+        : box(w / 2, d / 2, height / 2, w, d, height, base, item.kind === 'solid' ? 'matte' : 'wood')];
     }
   }
 }

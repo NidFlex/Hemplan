@@ -140,9 +140,12 @@ export default function ObjectConstructor({
               if (next === 'l') setArmRatio(0.45);
               else if (next === 'u') setArmRatio(0.22);
             }}>
-              {Object.entries(furnitureShapeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              {Object.entries(furnitureShapeNames)
+                .filter(([id]) => ['rect', 'l', 'angled', 'round'].includes(id))
+                .map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
+          <span className="cabinet-field-wide cabinet-hint">Отдельные углы и стороны тянутся мышью на плане (вершины контура), а не только общие габариты.</span>
           {(shape === 'l' || shape === 'u' || shape === 'angled') && (
             <>
               <label className="cabinet-field">

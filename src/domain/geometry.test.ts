@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRooms, clampOpeningOffset, distToSegment, isConvexPolygon, itemPolygon, openingSwing, polygonTriangles, polygonsIntersect, projectPointToWall, rectPolygon, snapPointToWallNetwork, solidPolygonsIntersect, translateWall, wallFrame, wallFrameAt, wallPointAt, wallRenderGeometry } from './geometry';
+import { buildRooms, clampOpeningOffset, distToSegment, isConvexPolygon, itemPolygon, openingSwing, polygonTriangles, polygonsIntersect, projectPointToWall, rectPolygon, snapPointToWallNetwork, solidPolygonsIntersect, translateWall, wallFrame, wallFrameAt, wallPointAt, wallRenderGeometry, wallRenderSegments } from './geometry';
 import type { Floor, Wall } from './types';
 
 const wall = (id: string, ax: number, ay: number, bx: number, by: number, thickness = 0.12): Wall => ({
@@ -254,5 +254,27 @@ describe('room extraction', () => {
     };
 
     expect(buildRooms(apartment(false, [window])).rooms).toHaveLength(1);
+  });
+});
+
+describe('wall render segments (3D joints match 2D)', () => {
+  it('extends wall ends into the corner miter instead of leaving a gap', () => {
+    const walls = [wall('north', 0, 0, 4, 0), wall('east', 4, 0, 4, 3)];
+    const north = wallRenderSegments(walls[0], walls);
+    const east = wallRenderSegments(walls[1], walls);
+    const northEnd = north[north.length - 1].polygon;
+    const eastStart = east[0].polygon;
+    // Стык продлён за конец оси на половину толщины соседней стены (митра).
+    expect(Math.max(...northEnd.map(point => point.x))).toBeGreaterThan(4.05);
+    expect(Math.min(...eastStart.map(point => point.y))).toBeLessThan(-0.05);
+  });
+
+  it('subdivides long walls into short segments for stable depth sorting', () => {
+    const walls = [wall('long', 0, 0, 6, 0)];
+    const segments = wallRenderSegments(walls[0], walls, [], 0.6);
+    expect(segments.length).toBeGreaterThanOrEqual(10);
+    for (const segment of segments) {
+      expect(segment.to - segment.from).toBeLessThanOrEqual(0.61);
+    }
   });
 });

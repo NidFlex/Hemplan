@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import type { Circuit, Floor, Item } from '../domain/types';
 import { wallFrame } from '../domain/geometry';
+import { clampOpeningsToWalls, setWallLength as applyWallLength } from '../domain/wall-editing';
+import { resolveItemMove } from '../domain/placement';
 import { autoLinkFloor } from '../domain/network';
 
 type Selection = {
@@ -54,11 +57,19 @@ export default function ObjectPopup({
     ...current,
     walls: current.walls.map(candidate => candidate.id === selected.id ? { ...candidate, ...patch } : candidate),
   }));
-  const setWallLength = (value: number) => {
-    if (!wall || wall.arcMid) return;
-    const frame = wallFrame(wall);
-    const length = Math.max(0.1, value || 0.1);
-    patchWall({ b: { x: wall.a.x + frame.ux * length, y: wall.a.y + frame.uy * length } });
+  const [lengthDraft, setLengthDraft] = useState<{ id: string; value: string } | null>(null);
+  const commitWallLength = () => {
+    if (!wall || wall.arcMid || !lengthDraft || lengthDraft.id !== wall.id) {
+      setLengthDraft(null);
+      return;
+    }
+    const value = Number(lengthDraft.value.replace(',', '.'));
+    setLengthDraft(null);
+    if (!Number.isFinite(value) || value <= 0) return;
+    onChange(current => {
+      const walls = applyWallLength(current.walls, wall.id, value, 0.12);
+      return { ...current, walls, openings: clampOpeningsToWalls(current.openings, walls) };
+    });
   };
   const patchWater = (patch: Record<string, unknown>) => onChange(current => ({
     ...current,
@@ -201,7 +212,20 @@ export default function ObjectPopup({
         )}
         {wall && (
           <>
-            {!wall.arcMid && <label>Длина, м<input type="number" step="0.01" min="0.1" value={Number(wallFrame(wall).length.toFixed(2))} onChange={event => setWallLength(Number(event.target.value))} /></label>}
+            {!wall.arcMid && (
+              <label>Длина, м
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.1"
+                  value={lengthDraft?.id === wall.id ? lengthDraft.value : Number(wallFrame(wall).length.toFixed(2))}
+                  onChange={event => setLengthDraft({ id: wall.id, value: event.target.value })}
+                  onBlur={commitWallLength}
+                  onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitWallLength(); } }}
+                />
+              </label>
+            )}
+            {!wall.arcMid && <span className="object-popup-hint">Концы стены тянутся мышью; соседние стены сохраняют стык. Длина привязывается к сети стен.</span>}
             <label>Толщина, м<input type="number" step="0.02" min="0.05" value={Number(wall.thickness.toFixed(2))} onChange={event => patchWall({ thickness: Math.max(0.05, Number(event.target.value) || 0.05) })} /></label>
             <label>Высота, м<input type="number" step="0.05" min="0.1" value={Number(wall.height.toFixed(2))} onChange={event => patchWall({ height: Math.max(0.1, Number(event.target.value) || 0.1) })} /></label>
             <label className="wide">Тип
@@ -290,6 +314,18 @@ export default function ObjectPopup({
             <button type="button" onClick={() => onRotate(15)}>⟳ 15°</button>
             <button type="button" onClick={() => onRotate(-15)}>⟲ 15°</button>
             <button type="button" onClick={() => onSaveLibrary(item)}>В библиотеку</button>
+            <button
+              type="button"
+              className="wide"
+              title="Повернуть и притянуть вплотную к ближайшей стене (подгонка под встраивание)"
+              onClick={() => {
+                const result = resolveItemMove(floor, item, { x: item.x, y: item.y }, { magnet: true, alignToWall: true, magnetDistance: 0.6 });
+                onChange(current => ({
+                  ...current,
+                  items: current.items.map(candidate => candidate.id === item.id ? { ...candidate, x: result.x, y: result.y, rot: result.rot } : candidate),
+                }));
+              }}
+            >Прижать к стене</button>
             <button type="button" className="wide" onClick={() => onEditObject(item)}>Конструктор</button>
             {onCutList && (item.module || ['wardrobe', 'cab', 'commode', 'desk'].includes(item.kind)) && (
               <button type="button" className="wide" title="Спецификация деталей, усилений и раскрой по материалам" onClick={() => onCutList(item)}>Спецификация и раскрой</button>

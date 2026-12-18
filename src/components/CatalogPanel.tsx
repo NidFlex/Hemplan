@@ -38,6 +38,8 @@ const symbols: Record<string, string> = {
   fan: '❋', grille: '▦', 'kitchen-hood': '❋', supply: '◈', 'supply-valve': '◈',
   'vent-shaft': '▥',
   module: '▦',
+  'door-80': '🚪', 'door-90': '🚪', 'door-slide': '⇔', proem: '⊏',
+  'window-120': '🪟', 'window-150': '🪟', 'glass-partition': '▯',
 };
 
 function symbolFor(entry: CatalogEntry): string {
@@ -45,12 +47,16 @@ function symbolFor(entry: CatalogEntry): string {
   if (entry.kind === 'electrical') return symbols[entry.nodeKind] ?? '⊙';
   if (entry.kind === 'water') return symbols[entry.nodeType] ?? '◍';
   if (entry.kind === 'shaft') return '▥';
+  if (entry.kind === 'opening') return symbols[entry.id] ?? '🚪';
   return symbols[entry.nodeType] ?? '❋';
 }
 
 function sizeLabel(entry: CatalogEntry): string {
   if (entry.kind === 'item') {
     return `${Math.round(entry.width * 100)}×${Math.round(entry.depth * 100)}×${Math.round(entry.height * 100)} см`;
+  }
+  if (entry.kind === 'opening') {
+    return `${Math.round(entry.width * 100)}×${Math.round(entry.height * 100)} см${entry.sill ? ` · порог ${Math.round(entry.sill * 100)} см` : ''}`;
   }
   if (entry.kind === 'electrical') return `h=${(entry.height).toFixed(2)} м`;
   if (entry.kind === 'water') return `h=${entry.height.toFixed(2)} м · Ø${entry.drainDiameter || '—'}`;
@@ -66,6 +72,7 @@ function matchesSearch(entry: CatalogEntry, query: string): boolean {
   if (entry.kind === 'electrical' && entry.nodeKind.includes(q)) return true;
   if (entry.kind === 'water' && entry.nodeType.includes(q)) return true;
   if (entry.kind === 'ventilation' && entry.nodeType.includes(q)) return true;
+  if (entry.kind === 'opening' && entry.openingType.includes(q)) return true;
   return false;
 }
 
@@ -116,6 +123,10 @@ export default function CatalogPanel({
 
   return (
     <div className="catalog-panel">
+      <div className="catalog-header">
+        <strong>Мебель и техника</strong>
+        <span>Клик по карточке — объект появится на плане. Двери и окна ставятся в стену.</span>
+      </div>
       <div className="catalog-top-actions">
         <button type="button" onClick={() => onOpenConstructor()}>
           ✎ Конструктор мебели
@@ -193,7 +204,7 @@ export default function CatalogPanel({
       </div>
 
       <p className="catalog-help">
-        Клик по карточке — размещение на плане · Shift+клик — серия · Q/E — поворот · Esc — отмена
+        Клик по карточке — размещение на плане · Shift+клик — серия · Q/E — поворот · Esc — отмена · двери и окна наводите на стену
       </p>
 
       {photoOpen && (

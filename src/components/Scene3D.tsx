@@ -4,7 +4,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, Html, Line, OrbitControls, RoundedBox } from '@react-three/drei';
 import type { Line2, LineMaterial } from 'three-stdlib';
 import { buildCabinetParts, normalizeCabinetModule, type CabinetModule } from '../domain/cabinet';
-import { buildFurniture, type FurniturePart, type MaterialKey } from '../domain/furniture3d';
+import { buildFurniture, type FurniturePart, type MaterialKey, type PrismPart } from '../domain/furniture3d';
 import { buildRooms, openingCenter, openingEndpoints, wallFrame, wallStripPolygon } from '../domain/geometry';
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { findTrunkTap } from '../domain/trunks';
@@ -165,7 +165,29 @@ function useSharedResources(wireframe: boolean): Shared {
 
 const castsShadow = (key: MaterialKey) => MATERIAL_PRESETS[key].opacity === undefined;
 
+/** Тело, выдавленное из 2D-контура предмета (овальный стол, Г/П-гарнитур…). */
+function PrismMesh({ part, shared }: { part: PrismPart; shared: Shared }) {
+  const geometry = useMemo(() => {
+    const shape = new THREE.Shape(part.points.map(point => new THREE.Vector2(point.x, -point.y)));
+    return new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.005, part.h), bevelEnabled: false });
+  }, [part.points, part.h]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return (
+    <mesh
+      geometry={geometry}
+      material={shared.material(part.color, part.material)}
+      position={[0, part.z, 0]}
+      rotation={[-Math.PI / 2, 0, 0]}
+      castShadow={castsShadow(part.material)}
+      receiveShadow
+    />
+  );
+}
+
 function renderPart(part: FurniturePart, shared: Shared, index: number): ReactNode {
+  if (part.shape === 'prism') {
+    return <PrismMesh key={index} part={part} shared={shared} />;
+  }
   if (part.shape === 'sphere') {
     return (
       <mesh key={index} geometry={shared.sphere} material={shared.material(part.color, part.material)}

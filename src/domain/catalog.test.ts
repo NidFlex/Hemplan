@@ -16,9 +16,27 @@ describe('placement catalog', () => {
     });
     expect(first.selection).toMatchObject({ kind: 'item', id: first.floor.items[0].id });
 
-    const overlapping = placeCatalogEntry(first.floor, project.circuits, fridge, { x: 4, y: 3 });
+    const overlapping = placeCatalogEntry(first.floor, project.circuits, fridge, { x: 4, y: 3 }, 0, { blockCollisions: true });
     expect(overlapping.error).toContain('пересекается');
     expect(overlapping.floor.items).toHaveLength(1);
+
+    const freeOverlap = placeCatalogEntry(first.floor, project.circuits, fridge, { x: 4, y: 3 });
+    expect(freeOverlap.error).toBeNull();
+    expect(freeOverlap.floor.items).toHaveLength(2);
+  });
+
+  it('places a door onto the nearest wall and clamps it within the wall', () => {
+    const project = createProjectFromTemplate('blank');
+    const floor = project.floors[0];
+    const door = catalogEntries.find(entry => entry.id === 'door-90');
+    if (!door) throw new Error('Door catalog entry is missing');
+    const wall = floor.walls[0];
+    const result = placeCatalogEntry(floor, project.circuits, door, { x: (wall.a.x + wall.b.x) / 2, y: wall.a.y });
+    expect(result.error).toBeNull();
+    expect(result.selection).toMatchObject({ kind: 'opening' });
+    const placed = result.floor.openings.at(-1)!;
+    expect(placed).toMatchObject({ type: 'door', wallId: wall.id, width: 0.9 });
+    expect(placed.offset).toBeGreaterThanOrEqual(placed.width / 2);
   });
 
   it('creates circuit-assigned electrical points and engineering nodes with their defaults', () => {
