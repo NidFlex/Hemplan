@@ -471,6 +471,13 @@ export default function App() {
         }
         return;
       }
+      // Клавиатура колоды (§10): стрелки листают deck-слайды.
+      if (presentationMode === 'deck' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        const store = usePresentationStore.getState();
+        store.setSlide(store.slide + (event.key === 'ArrowRight' ? 1 : -1));
+        return;
+      }
       const arrows: Record<string, [number, number]> = {
         ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
       };
@@ -545,7 +552,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement, gridStep, placementOptions, planView]);
+  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement, gridStep, placementOptions, planView, presentationMode]);
 
   async function importFile(file?: File) {
     if (!file) return;
@@ -589,6 +596,8 @@ export default function App() {
 
   return (
     <main className="app-shell" data-mode={presentationMode} data-deck-slide={String(presentationSlide).padStart(2, '0')}>
+      {/* Skip-link (§10): переход к основному содержимому с клавиатуры */}
+      <a className="skip-link" href="#workspace">К основному содержимому</a>
       <header className="topbar">
         <button
           className="sidebar-toggle"
@@ -612,6 +621,7 @@ export default function App() {
               style={{ background: THEMES[id].bg, borderColor: THEMES[id].line }}
               aria-label={`Тема ${id}`}
               title={id}
+              aria-current={theme === id ? 'true' : undefined}
               onClick={() => setTheme(id)}
             />
           ))}
@@ -622,7 +632,7 @@ export default function App() {
           жесты проходят к сцене, центр остаётся чистым */}
       <div className="edge-scrim" aria-hidden="true" />
 
-      <section className="workspace">
+      <section className="workspace" id="workspace">
         {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
         <aside className={`sidebar shell-glass-2 shell-scroll${sidebarOpen ? ' open' : ''}`}>
           {project && floor ? (

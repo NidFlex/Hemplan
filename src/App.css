@@ -33,6 +33,10 @@
 .deck-dots { display: flex; gap: 6px; margin-left: 6px; }
 .deck-dots button { width: 10px; height: 10px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: transparent; cursor: pointer; }
 .deck-dots button.on { background: var(--dom); border-color: var(--dom); }
+/* a11y (§10): видимый фокус и skip-link */
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--dom); outline-offset: 2px; }
+.skip-link { position: absolute; left: -9999px; top: 0; background: var(--overlay); color: var(--text); border: 1px solid var(--dom); border-radius: 8px; padding: 10px 14px; z-index: 60; }
+.skip-link:focus { left: 12px; top: 12px; }
 .workspace { width: min(1320px, 100%); min-height: calc(100vh - 46px); margin: 0 auto; display: grid; grid-template-columns: minmax(330px, 390px) 1fr; }
 .sidebar { display: flex; flex-direction: column; padding: 72px 38px 28px 30px; border-right: 1px solid #ffffff0e; }
 .eyebrow { color: #57e6bf; }
