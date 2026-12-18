@@ -1,0 +1,404 @@
+/* =====================================================================
+   HEMPLAN · Design tokens v9 (ТЗ §5)
+   Четыре темы, стек-токены, motion, типографика, фокус, скроллбары.
+   Только hex/sRGB-значения (ни oklch, ни space-separated rgb) —
+   DOM-стили должны разбираться html2canvas 1.4.1 (дефект D2).
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   1. Базовые токены темы.
+   Дефолт midnight наследует текущие цвета приложения (#080d16 / #e8edf7 /
+   выделение #57e6bf на #080d16 — правило 17.15 сохранено).
+   --------------------------------------------------------------------- */
+:root,
+[data-theme='midnight'] {
+  --bg: #080d16;
+  --surface: #0a101c;
+  --overlay: #101a2c;
+  --line: #1d2c44;
+  --text: #e8edf7;
+  --muted: #8fa3bf;
+  --dom: #57e6bf;
+  --select: #39e6b0;
+
+  /* rgb-триплеты для стеклянных альф (см. §4.3) */
+  --surface-rgb: 10, 16, 28;
+  --overlay-rgb: 16, 26, 44;
+  --dom-rgb: 87, 230, 191;
+  --text-rgb: 232, 237, 247;
+  --scrim-rgb: 8, 13, 22;
+
+  --success: #4ade80;
+  --warn: #ffb347;
+  --danger: #ff6b57;
+  --info: #5d8fff;
+
+  /* Инженерные акценты (§5.3), наследуются из кода сцены */
+  --eng-water: #56c9d8;
+  --eng-hot: #e18a64;
+  --eng-drain: #8fa0b8;
+  --eng-vent: #a4d17c;
+  --eng-elec: #d7854c;
+  --eng-shaft: #a777ff;
+  --eng-glass: #43b9d1;
+  --eng-panel: #ffac57;
+  --eng-node: #5d8fff;
+  --eng-heat: #ff3d8a;
+  --eng-linen: #e8eef5;
+
+  /* Акценты комнат (§5.3): цвет ВСЕГДА сопровождается подписью и номером */
+  --room-plan: #57e6bf;
+  --room-living: #5d8fff;
+  --room-master: #ffac57;
+  --room-second: #a777ff;
+  --room-balcony1: #a4d17c;
+  --room-kitchen: #d7854c;
+  --room-bath: #56c9d8;
+  --room-balcony2: #ff3d8a;
+
+  /* Тени и elevation (§5.4) */
+  --shadow-drawer: 0 12px 40px rgba(0, 0, 0, 0.45);
+  --edge-offset: 2px;
+  --focus-ring-color: var(--dom);
+}
+
+[data-theme='ember'] {
+  --bg: #0b0704;
+  --surface: #160f08;
+  --overlay: #221609;
+  --line: #3d2a15;
+  --text: #fff3e4;
+  --muted: #c0a583;
+  --dom: #ffb347;
+  --select: #ffb347;
+
+  --surface-rgb: 22, 15, 8;
+  --overlay-rgb: 34, 22, 9;
+  --dom-rgb: 255, 179, 71;
+  --text-rgb: 255, 243, 228;
+  --scrim-rgb: 11, 7, 4;
+
+  --success: #4ade80;
+  --warn: #ffd166;
+  --danger: #ff6b57;
+  --info: #5d8fff;
+
+  --eng-water: #56c9d8;
+  --eng-hot: #e18a64;
+  --eng-drain: #8fa0b8;
+  --eng-vent: #a4d17c;
+  --eng-elec: #d7854c;
+  --eng-shaft: #a777ff;
+  --eng-glass: #43b9d1;
+  --eng-panel: #ffac57;
+  --eng-node: #5d8fff;
+  --eng-heat: #ff3d8a;
+  --eng-linen: #e8eef5;
+
+  --room-plan: #ffb347;
+  --room-living: #5d8fff;
+  --room-master: #ffd166;
+  --room-second: #a777ff;
+  --room-balcony1: #a4d17c;
+  --room-kitchen: #d7854c;
+  --room-bath: #56c9d8;
+  --room-balcony2: #ff3d8a;
+
+  --shadow-drawer: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme='orchid'] {
+  --bg: #08050c;
+  --surface: #120a1a;
+  --overlay: #1c1028;
+  --line: #33204a;
+  --text: #f6ecff;
+  --muted: #b39ac9;
+  --dom: #e879f9;
+  --select: #e879f9;
+
+  --surface-rgb: 18, 10, 26;
+  --overlay-rgb: 28, 16, 40;
+  --dom-rgb: 232, 121, 249;
+  --text-rgb: 246, 236, 255;
+  --scrim-rgb: 8, 5, 12;
+
+  --success: #4ade80;
+  --warn: #ffb347;
+  --danger: #ff6b57;
+  --info: #5d8fff;
+
+  --eng-water: #56c9d8;
+  --eng-hot: #e18a64;
+  --eng-drain: #8fa0b8;
+  --eng-vent: #a4d17c;
+  --eng-elec: #d7854c;
+  --eng-shaft: #a777ff;
+  --eng-glass: #43b9d1;
+  --eng-panel: #ffac57;
+  --eng-node: #5d8fff;
+  --eng-heat: #ff3d8a;
+  --eng-linen: #e8eef5;
+
+  --room-plan: #e879f9;
+  --room-living: #5d8fff;
+  --room-master: #ffac57;
+  --room-second: #a777ff;
+  --room-balcony1: #a4d17c;
+  --room-kitchen: #d7854c;
+  --room-bath: #56c9d8;
+  --room-balcony2: #ff3d8a;
+
+  --shadow-drawer: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------------------------------------------------------------------
+   paper — светлая тема печати и клиентских оболочек (§5.2).
+   Акценты затемнены на 15% относительно тёмных тем.
+   --------------------------------------------------------------------- */
+[data-theme='paper'] {
+  --bg: #f7f4ee;
+  --surface: #ffffff;
+  --overlay: #efe9df;
+  --line: #d8d0c2;
+  --text: #17130c;
+  --muted: #5c5546;
+  --dom: #0f6b5c;
+  --select: #0f6b5c;
+
+  --surface-rgb: 255, 255, 255;
+  --overlay-rgb: 239, 233, 223;
+  --dom-rgb: 15, 107, 92;
+  --text-rgb: 23, 19, 12;
+  --scrim-rgb: 247, 244, 238;
+
+  --success: #1e9e54;
+  --warn: #b06e00;
+  --danger: #c2402e;
+  --info: #2f5fc4;
+
+  --eng-water: #1e8a99;
+  --eng-hot: #b45a34;
+  --eng-drain: #5c6f86;
+  --eng-vent: #5d8a3a;
+  --eng-elec: #a85a2e;
+  --eng-shaft: #7448bd;
+  --eng-glass: #24819b;
+  --eng-panel: #b57200;
+  --eng-node: #2f5fc4;
+  --eng-heat: #b02363;
+  --eng-linen: #23303c;
+
+  --room-plan: #0f6b5c;
+  --room-living: #2f5fc4;
+  --room-master: #b57200;
+  --room-second: #7448bd;
+  --room-balcony1: #5d8a3a;
+  --room-kitchen: #a85a2e;
+  --room-bath: #1e8a99;
+  --room-balcony2: #b02363;
+
+  /* paper-тени светлее и мягче (§4.3, §5.4) */
+  --shadow-drawer: 0 8px 24px rgba(23, 19, 12, 0.12);
+}
+
+/* ---------------------------------------------------------------------
+   2. Стекло (§4.3). Три тира: glass-1 чипы/KPI/легенда, glass-2 оболочки
+   (topbar/rail/column/dock/status), glass-3 overlay-диалоги.
+   Подложенный скрим обязателен под каждой оболочкой (см. .shell-scrim).
+   blur только на корне оболочки; вложенные backdrop-filter запрещены.
+   --------------------------------------------------------------------- */
+:root {
+  /* альфы базовые; fallback ниже их повышает */
+  --glass-1-alpha: 0.55;
+  --glass-2-alpha: 0.62;
+  --glass-3-alpha: 0.72;
+  --scrim-alpha: 0.5;
+
+  --glass-1-bg: rgba(var(--surface-rgb), var(--glass-1-alpha));
+  --glass-2-bg: rgba(var(--surface-rgb), var(--glass-2-alpha));
+  --glass-3-bg: rgba(var(--overlay-rgb), var(--glass-3-alpha));
+  --shell-scrim-bg: rgba(var(--scrim-rgb), var(--scrim-alpha));
+  /* paper-стекло (§4.3): альфы выше, скрим #f7f4ee */
+  --shell-border-1: 1px solid rgba(var(--dom-rgb), 0.16);
+  --shell-border-2: 1px solid rgba(var(--dom-rgb), 0.2);
+  --shell-border-3: 1px solid rgba(var(--dom-rgb), 0.26);
+  --shell-gloss-1: rgba(var(--text-rgb), 0.06);
+  --shell-gloss-2: rgba(var(--text-rgb), 0.08);
+  --shell-gloss-3: rgba(var(--text-rgb), 0.1);
+  --shell-shadow-1: 0 6px 18px rgba(0, 0, 0, 0.3);
+  --shell-shadow-2: 0 12px 34px rgba(0, 0, 0, 0.42);
+  --shell-shadow-3: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme='paper'] {
+  --glass-1-alpha: 0.6;
+  --glass-2-alpha: 0.7;
+  --glass-3-alpha: 0.8;
+  --scrim-alpha: 0.55;
+  --shell-border-1: 1px solid rgba(216, 208, 194, 0.6);
+  --shell-border-2: 1px solid rgba(216, 208, 194, 0.6);
+  --shell-border-3: 1px solid rgba(216, 208, 194, 0.6);
+  --shell-shadow-1: 0 8px 24px rgba(23, 19, 12, 0.14);
+  --shell-shadow-2: 0 8px 24px rgba(23, 19, 12, 0.14);
+  --shell-shadow-3: 0 12px 40px rgba(23, 19, 12, 0.16);
+}
+
+/* Fallback без backdrop-filter (§4.3): blur 0, альфы повышены,
+   скрим сохраняется — полупрозрачность и читаемость держатся. */
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass-1-alpha: 0.8;
+    --glass-2-alpha: 0.86;
+    --glass-3-alpha: 0.9;
+  }
+  [data-theme='paper'] {
+    --glass-1-alpha: 0.85;
+    --glass-2-alpha: 0.9;
+    --glass-3-alpha: 0.95;
+  }
+  .shell-glass-1,
+  .shell-glass-2,
+  .shell-glass-3 {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   3. Радиусы, отступы, сетка (§5.1, §5.4): 8px-сетка, оболочки 14,
+   внутренние блоки 10, чипы 8; отступ от края 12.
+   --------------------------------------------------------------------- */
+:root {
+  --radius-shell: 14px;
+  --radius-block: 10px;
+  --radius-chip: 8px;
+  --radius-thin: 4px;
+  --edge-gap: 12px;
+  --panel-pad: 24px;
+  --grid-unit: 8px;
+}
+
+/* ---------------------------------------------------------------------
+   4. Motion (§5.4, §8.5): токены длительностей и кривых.
+   --------------------------------------------------------------------- */
+:root {
+  --motion-fast: 160ms;
+  --motion-base: 240ms;
+  --motion-slow: 400ms;
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.05);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Reduced-motion (§8.6): drift/частицы/stagger/attract выключаются,
+   морф и crossfade мгновенные. JS-слой читает этот же media-запрос. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   5. Типографика (§5.5). Дисплей — капс с трекингом; метрики — моно
+   с tabular-nums, чтобы цифры не прыгали при пересчёте (17.12).
+   --------------------------------------------------------------------- */
+:root {
+  --font-display: 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --step-num-size: 72px;
+  --kpi-size: 48px;
+  --card-title-size: 24px;
+  --h2-size: 28px;
+  --body-size: 15px;
+  --caption-size: 11px;
+  --table-size: 13px;
+}
+
+.hp-display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hp-kicker {
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: var(--caption-size);
+  color: var(--muted);
+}
+
+.hp-metric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hp-body {
+  font-size: var(--body-size);
+  line-height: 1.6;
+}
+
+/* ---------------------------------------------------------------------
+   6. Focus-ring (§5.4, §10.2): 2px dom + offset 2, видим во всех темах.
+   outline не убирается без замены.
+   --------------------------------------------------------------------- */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: var(--edge-offset);
+}
+
+/* ---------------------------------------------------------------------
+   7. Скроллбары внутри оболочек (§4.3): 8px, track surface, thumb dom,
+   hover dom @ .75; Firefox thin.
+   --------------------------------------------------------------------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--dom-rgb), 0.45) rgba(var(--surface-rgb), 0.35);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(var(--surface-rgb), 0.35);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(var(--dom-rgb), 0.45);
+  border-radius: var(--radius-chip);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--dom-rgb), 0.75);
+}
+
+/* ---------------------------------------------------------------------
+   8. Семантика статуса (§5.3). Рейтинг всегда дублируется текстом —
+   бейдж цвета не единственный канал.
+   --------------------------------------------------------------------- */
+.hp-status-success { color: var(--success); }
+.hp-status-warn { color: var(--warn); }
+.hp-status-danger { color: var(--danger); }
+.hp-status-info { color: var(--info); }
+
+/* Выделение текста сохранено (§5.4, 17.15) */
+::selection {
+  color: #080d16;
+  background: #57e6bf;
+}
+[data-theme='paper'] ::selection {
+  color: #f7f4ee;
+  background: #0f6b5c;
+}
