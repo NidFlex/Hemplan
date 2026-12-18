@@ -1,0 +1,222 @@
+/* =====================================================================
+   HEMPLAN · Оболочки и фулскрин-сцена (ТЗ v9 §4)
+   Слой 2: структурная компоновка — сцена edge-to-edge, краевые скримы,
+   стеклянные оболочки, z-масштаб, pointer-events-модель.
+   Подключается ПОСЛЕ App.css (переопределяет компоновку, не трогая
+   визуальный язык панелей — он переедет сюда в Ф3).
+   ===================================================================== */
+
+/* ---------------------------------------------------------------------
+   1. Z-масштаб (§4.2). Сцена 0, edge-scrim 5, оболочки 10-30,
+   floating 40, overlay 50, coach 55, toast 60.
+   --------------------------------------------------------------------- */
+:root {
+  --z-scene: 0;
+  --z-edge-scrim: 5;
+  --z-topbar: 10;
+  --z-rail: 20;
+  --z-column: 20;
+  --z-dock: 30;
+  --z-status: 30;
+  --z-floating: 40;
+  --z-overlay: 50;
+  --z-coach: 55;
+  --z-toast: 60;
+}
+
+/* ---------------------------------------------------------------------
+   2. Фулскрин-компоновка (§4.1, §4.5).
+   Сцена (workspace с планом) занимает весь вьюпорт edge-to-edge:
+   100dvh × 100vw без полей и контейнерных отступов. Оболочки плавает
+   над ней; центральная зона остаётся чистой (≥50% ширины, ≥55% высоты).
+   --------------------------------------------------------------------- */
+#root {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.app-shell {
+  height: 100vh;
+  height: 100dvh;
+  width: 100vw;
+  max-width: none;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.topbar {
+  position: relative;
+  z-index: var(--z-topbar);
+  flex: 0 0 auto;
+}
+
+/* Рабочая область = сцена: тянется на всю оставшуюся высоту,
+   без ограничения ширины и центровки. */
+.workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  position: relative;
+  z-index: var(--z-scene);
+}
+
+/* Сайдбекдроп — часть оболочки проекта; остаётся прокручиваемым
+   внутри своей колонки и не растягивает страницу. */
+.sidebar {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  z-index: var(--z-rail);
+}
+
+/* Контент-колонка прокручивается внутри себя — страница не скроллится.
+   Нижний отступ учитывает фиксированный статус-бар (30px). */
+.content {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 16px 46px 12px;
+  z-index: var(--z-column);
+}
+
+/* План-площадка разворачивается до высоты контент-колонки:
+   сцена primary, панели-инструменты пока beside (переедут в dock в Ф3). */
+.plan-with-control {
+  min-height: calc(100dvh - 190px);
+}
+
+.scene3d-root {
+  min-height: calc(100dvh - 230px);
+}
+
+/* ---------------------------------------------------------------------
+   3. Краевые скримы и виньетка (§4.4). pointer-events: none — жесты
+   проходят к сцене; градиенты от bg @ .55 к прозрачному на 120px.
+   --------------------------------------------------------------------- */
+.edge-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-edge-scrim);
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(var(--scrim-rgb), 0.55), rgba(var(--scrim-rgb), 0) 120px),
+    linear-gradient(to top, rgba(var(--scrim-rgb), 0.55), rgba(var(--scrim-rgb), 0) 120px),
+    linear-gradient(to right, rgba(var(--scrim-rgb), 0.55), rgba(var(--scrim-rgb), 0) 120px),
+    linear-gradient(to left, rgba(var(--scrim-rgb), 0.55), rgba(var(--scrim-rgb), 0) 120px);
+}
+
+.edge-scrim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(var(--scrim-rgb), 0) 55%,
+    rgba(var(--scrim-rgb), 0.25) 100%
+  );
+}
+
+/* ---------------------------------------------------------------------
+   4. Стеклянные оболочки (§4.3). blur только на корне оболочки;
+   вложенные backdrop-filter запрещены. Под каждой оболочкой —
+   подложенный скрим (.shell-scrim), pointer-events: none.
+   --------------------------------------------------------------------- */
+.shell-glass-1,
+.shell-glass-2,
+.shell-glass-3 {
+  border-radius: var(--radius-shell);
+  position: relative;
+}
+
+.shell-glass-1 {
+  background: var(--glass-1-bg);
+  backdrop-filter: blur(10px) saturate(130%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  border: var(--shell-border-1);
+  box-shadow: inset 0 1px 0 var(--shell-gloss-1), var(--shell-shadow-1);
+}
+
+.shell-glass-2 {
+  background: var(--glass-2-bg);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: var(--shell-border-2);
+  box-shadow: inset 0 1px 0 var(--shell-gloss-2), var(--shell-shadow-2);
+}
+
+.shell-glass-3 {
+  background: var(--glass-3-bg);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border: var(--shell-border-3);
+  box-shadow: inset 0 1px 0 var(--shell-gloss-3), var(--shell-shadow-3);
+}
+
+/* Подложенный скрим под оболочкой: гарантирует контраст текста
+   над самым светлым участком сцены (§4.3, 14.5). */
+.shell-scrim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--shell-scrim-bg);
+  pointer-events: none;
+}
+
+/* Контейнеры оболочек: pointer-events none на контейнере,
+   auto на самой оболочке — щели пропускают жесты к сцене. */
+.shell-layer {
+  pointer-events: none;
+}
+.shell-layer > * {
+  pointer-events: auto;
+}
+
+/* Wheel над оболочкой скроллит её, над сценой — зумит:
+   оболочки с внутренним скроллом гасят колесо только у себя. */
+.shell-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------------------------------------------------------------------
+   5. Адаптив компоновки (§4.6) — базовый уровень до Ф3/Ф4:
+   на мобиле контент прокручивается внутри, страница не горизонтально
+   скроллится (9.4: нет horizontal scroll на 320-1920).
+   --------------------------------------------------------------------- */
+@media (max-width: 639px) {
+  .content {
+    padding: 8px 8px 12px;
+  }
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (min-width: 1600px) {
+  /* Сцена заполняет всё; колонки с ограничением и центровкой по краям */
+  .workspace > .sidebar {
+    max-width: 340px;
+  }
+  .content > * {
+    max-width: 1600px;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   6. Печать не наследует стекло (§4.1): paper-оболочки — непрозрачные.
+   --------------------------------------------------------------------- */
+[data-theme='paper'] .shell-glass-1,
+[data-theme='paper'] .shell-glass-2 {
+  background: rgba(255, 255, 255, 0.9);
+}
+[data-theme='paper'] .edge-scrim {
+  background:
+    linear-gradient(to bottom, rgba(247, 244, 238, 0.55), rgba(247, 244, 238, 0) 120px),
+    linear-gradient(to top, rgba(247, 244, 238, 0.55), rgba(247, 244, 238, 0) 120px),
+    linear-gradient(to right, rgba(247, 244, 238, 0.55), rgba(247, 244, 238, 0) 120px),
+    linear-gradient(to left, rgba(247, 244, 238, 0.55), rgba(247, 244, 238, 0) 120px);
+}

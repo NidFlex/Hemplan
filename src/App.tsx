@@ -33,6 +33,9 @@ import { calculateWater, type WaterCalculation } from './domain/water';
 import { calculateVentilation, type VentilationCalculation } from './domain/ventilation';
 import type { Item, Project } from './domain/types';
 import './App.css';
+// Оболочки и фулскрин-компоновка (ТЗ §4) — после App.css, чтобы
+// переопределить компоновку, не трогая визуальный язык панелей.
+import './styles/shells.css';
 
 type WorkspaceSection = 'plan' | 'floors' | 'settings' | 'electrical' | 'board' | 'specification' | 'estimate' | 'water' | 'ventilation' | 'audit';
 
@@ -580,6 +583,10 @@ export default function App() {
         </a>
         <span className="phase-badge"><i />{project ? ` РАЗДЕЛ · ${activeSectionMeta?.shortTitle}` : ' ПРОЕКТЫ · ЛОКАЛЬНО'}</span>
       </header>
+
+      {/* Краевые скримы и виньетка (§4.4): pointer-events none,
+          жесты проходят к сцене, центр остаётся чистым */}
+      <div className="edge-scrim" aria-hidden="true" />
 
       <section className="workspace">
         {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
