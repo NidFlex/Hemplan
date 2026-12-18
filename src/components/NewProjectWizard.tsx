@@ -42,7 +42,7 @@ export default function NewProjectWizard({ onCreate, onClose }: Props) {
 
   return (
     <div className="wizard-backdrop" onClick={onClose}>
-      <div className="wizard-modal" role="dialog" aria-label="Мастер нового проекта" onClick={event => event.stopPropagation()}>
+      <div className="wizard-modal shell-glass-3" role="dialog" aria-label="Мастер нового проекта" onClick={event => event.stopPropagation()}>
         <header>
           <strong>Мастер нового проекта</strong>
           <button type="button" aria-label="Закрыть мастер" onClick={onClose}>×</button>

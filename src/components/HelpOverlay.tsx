@@ -24,7 +24,7 @@ const hotkeys: Array<[string, string]> = [
 export default function HelpOverlay({ onClose, onTour }: Props) {
   return (
     <div className="help-backdrop" onClick={onClose}>
-      <div className="help-modal" role="dialog" aria-label="Обучение Hemplan" onClick={event => event.stopPropagation()}>
+      <div className="help-modal shell-glass-3" role="dialog" aria-label="Обучение Hemplan" onClick={event => event.stopPropagation()}>
         <header>
           <strong>Быстрый старт · Hemplan</strong>
           <button type="button" aria-label="Закрыть обучение" onClick={onClose}>×</button>

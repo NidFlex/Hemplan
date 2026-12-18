@@ -73,7 +73,7 @@ export default function CoachTour({ onClose }: Props) {
   return (
     <div className="coach-tour" role="dialog" aria-label="Тур по интерфейсу">
       {spot && <div className="coach-spot" style={spot} />}
-      <div className="coach-card" style={{ top: cardTop, left: cardLeft, width: cardWidth }}>
+      <div className="coach-card shell-glass-2" style={{ top: cardTop, left: cardLeft, width: cardWidth }}>
         <span className="coach-count">Шаг {index + 1} из {available.length}</span>
         <strong>{step.title}</strong>
         <p>{step.text}</p>

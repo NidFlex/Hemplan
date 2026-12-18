@@ -144,7 +144,7 @@ export default function InteractiveTutorial({ state, onDisable }: Props) {
   return (
     <div className="coach-tour tutorial" role="dialog" aria-label="Пошаговое обучение">
       {spot && <div className="coach-spot" style={spot} />}
-      <div className="coach-card tutorial-card" style={{ top: cardTop, left: cardLeft, width: cardWidth }}>
+      <div className="coach-card tutorial-card shell-glass-2" style={{ top: cardTop, left: cardLeft, width: cardWidth }}>
         <span className="coach-count">{step.title} · {index + 1}/{steps.length}</span>
         <strong>{doneNow ? '✓ Получилось!' : step.title.split('·')[1]?.trim()}</strong>
         <p>{step.text}</p>

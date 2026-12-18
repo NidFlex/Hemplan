@@ -201,7 +201,7 @@ export default function ControlPanel({
   }
 
   return (
-    <section className="control-panel">
+    <section className="control-panel shell-glass-3 shell-scroll">
       {/* ===== ФИЗИКА РАССТАНОВКИ ===== */}
       <details className="control-section" open>
         <summary><strong>ФИЗИКА РАССТАНОВКИ</strong></summary>

@@ -590,7 +590,7 @@ export default function App() {
 
       <section className="workspace">
         {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
-        <aside className={`sidebar${sidebarOpen ? ' open' : ''}`}>
+        <aside className={`sidebar shell-glass-2 shell-scroll${sidebarOpen ? ' open' : ''}`}>
           {project && floor ? (
             <>
               <button className="library-link" type="button" onClick={showProjectLibrary}>← Все проекты</button>
@@ -682,7 +682,7 @@ export default function App() {
           )}
         </aside>
 
-        <section className="content" aria-live="polite">
+        <section className="content shell-glass-1" aria-live="polite">
           {project && floor ? (
             <>
               <div className="content-heading">
@@ -1331,7 +1331,7 @@ export default function App() {
 
       {constructorOpen && (
         <div className="catalog-modal-backdrop" onClick={() => setConstructorOpen(false)}>
-          <div className="catalog-modal" onClick={event => event.stopPropagation()}>
+          <div className="catalog-modal shell-glass-3" onClick={event => event.stopPropagation()}>
             <ObjectConstructor
               initialItem={constructorItem}
               initialModule={constructorModule}

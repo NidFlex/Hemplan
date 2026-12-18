@@ -95,7 +95,7 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
   }
 
   return (
-    <div className="engineering-sheet-dialog" role="dialog" aria-modal="true" aria-label={data.title}>
+    <div className="engineering-sheet-dialog shell-glass-3" role="dialog" aria-modal="true" aria-label={data.title}>
       <div className="engineering-sheet-toolbar">
         <strong>Предпросмотр инженерного листа</strong>
         <div>
