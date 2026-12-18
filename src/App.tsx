@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type Tool } from './state/store';
 import { usePresentationStore } from './state/presentation';
 import { usePresentationRouting } from './state/usePresentationRouting';
+import { playFeedback } from './domain/audio-feedback';
 import { useThemeStore } from './state/themeStore';
 import { THEMES, type ThemeId } from './domain/theme';
 import HelpOverlay from './components/HelpOverlay';
@@ -187,6 +188,10 @@ export default function App() {
     persistNow,
   } = useStore();
 
+  // Короткие звуковые сигналы для авто-операций (§6, Ф9).
+  const runAutoRouteWithFeedback = () => { runAutoRoute(); playFeedback('confirm'); };
+  const runBuildTrunksWithFeedback = () => { runBuildTrunks(); playFeedback('confirm'); };
+
   const [gridStep, setGridStep] = useState(0.05);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Маршруты режимов (§4, Ф5): URL — источник истины, store живёт поверх него.
@@ -270,8 +275,8 @@ export default function App() {
     { id: 'view-2d', label: 'Вид: 2D план', hint: '1', run: () => setPlanView('2d') },
     { id: 'view-3d', label: 'Вид: 3D', hint: '2', run: () => { cancelCatalogPlacement(); setPlanView('3d'); } },
     { id: 'catalog', label: 'Мебель и техника (каталог)', keywords: 'мебель техника каталог двери окна', run: () => setCatalogOpen(true) },
-    { id: 'auto-route', label: 'Авторазводка электрики', hint: 'Авто', run: runAutoRoute },
-    { id: 'auto-trunks', label: 'Собрать пучки трасс', hint: 'Авто', run: runBuildTrunks },
+    { id: 'auto-route', label: 'Авторазводка электрики', hint: 'Авто', run: runAutoRouteWithFeedback },
+    { id: 'auto-trunks', label: 'Собрать пучки трасс', hint: 'Авто', run: runBuildTrunksWithFeedback },
     { id: 'auto-water', label: 'Автокомплект ВК', hint: 'Авто', run: runAutoWater },
     { id: 'auto-vent', label: 'Автокомплект ОВ', hint: 'Авто', run: runAutoVentilation },
     { id: 'auto-clear', label: 'Очистить трассы', hint: 'Авто', run: runClearRoutes },
@@ -766,8 +771,8 @@ export default function App() {
                             <>
                               <div className="tool-menu-backdrop" onClick={() => setAutoMenuOpen(false)} />
                               <div className="tool-menu-panel" role="menu">
-                                <button type="button" role="menuitem" onClick={() => { runAutoRoute(); setAutoMenuOpen(false); }}>Авторазводка электрики</button>
-                                <button type="button" role="menuitem" onClick={() => { runBuildTrunks(); setAutoMenuOpen(false); }}>Собрать пучки трасс</button>
+                                <button type="button" role="menuitem" onClick={() => { runAutoRouteWithFeedback(); setAutoMenuOpen(false); }}>Авторазводка электрики</button>
+                                <button type="button" role="menuitem" onClick={() => { runBuildTrunksWithFeedback(); setAutoMenuOpen(false); }}>Собрать пучки трасс</button>
                                 <button type="button" role="menuitem" onClick={() => { runAutoWater(); setAutoMenuOpen(false); }}>Автокомплект ВК</button>
                                 <button type="button" role="menuitem" onClick={() => { runAutoVentilation(); setAutoMenuOpen(false); }}>Автокомплект ОВ</button>
                                 <button type="button" role="menuitem" className="danger" onClick={() => { runClearRoutes(); setAutoMenuOpen(false); }}>Очистить трассы…</button>
@@ -888,8 +893,8 @@ export default function App() {
                         onUpdateSetting={updateSetting}
                         onToggleHeatmap={toggleHeatmap}
                         onOpenConstructor={() => openConstructor()}
-                        onAutoLink={runAutoRoute}
-                        onBuildTrunks={runBuildTrunks}
+                        onAutoLink={runAutoRouteWithFeedback}
+                        onBuildTrunks={runBuildTrunksWithFeedback}
                       />
                     </div>
                   ) : (
