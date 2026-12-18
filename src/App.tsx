@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type Tool } from './state/store';
+import { usePresentationStore } from './state/presentation';
+import { usePresentationRouting } from './state/usePresentationRouting';
 import HelpOverlay from './components/HelpOverlay';
 import ObjectConstructor from './components/ObjectConstructor';
 import NewProjectWizard from './components/NewProjectWizard';
@@ -184,6 +186,10 @@ export default function App() {
 
   const [gridStep, setGridStep] = useState(0.05);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Маршруты режимов (§4, Ф5): URL — источник истины, store живёт поверх него.
+  usePresentationRouting();
+  const presentationMode = usePresentationStore(state => state.mode);
+  const presentationSlide = usePresentationStore(state => state.slide);
   const [autoMenuOpen, setAutoMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
@@ -568,7 +574,7 @@ export default function App() {
   const activeSectionMeta = workspaceSections.find(section => section.id === activeSection);
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-mode={presentationMode} data-deck-slide={String(presentationSlide).padStart(2, '0')}>
       <header className="topbar">
         <button
           className="sidebar-toggle"
