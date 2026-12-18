@@ -24,6 +24,7 @@ import FinishPanel from './components/FinishPanel';
 import SpecificationPanel from './components/SpecificationPanel';
 import { planFinishes, readFinishAssignments, assignFinishMaterial as assignFinishMaterialDomain, type FinishSurface } from './domain/materials';
 import PrintableEngineeringSheet from './components/PrintableEngineeringSheet';
+import PresentationOverlay from './components/PresentationOverlay';
 import { auditProject, type AuditFinding } from './domain/audit';
 import { buildSpecification, calculateProjectEstimate, type ProjectEstimate, type SpecificationRow } from './domain/commercial';
 import { buildRooms, clampOpeningOffset, wallFrame } from './domain/geometry';
@@ -1302,6 +1303,10 @@ export default function App() {
           canRedo={historyIndex < history.length - 1}
           saveState={saveState}
         />
+      )}
+
+      {presentationMode !== 'edit' && (
+        <PresentationOverlay mode={presentationMode} onPrint={printEngineeringSheet} onOpenHelp={() => setHelpOpen(true)} />
       )}
 
       {printSheet && (

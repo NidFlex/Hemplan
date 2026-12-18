@@ -13,6 +13,26 @@
 .theme-picker { display: flex; gap: 6px; margin-left: auto; }
 .theme-swatch { width: 18px; height: 18px; border-radius: 6px; border: 1px solid var(--line); padding: 0; cursor: pointer; }
 .theme-swatch.active { outline: 2px solid var(--dom); outline-offset: 2px; }
+/* Презентационная оболочка (§4.2 z-40, Ф7): плавает над сценой,
+   container pointer-events none, карточка auto */
+.presentation-layer { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; pointer-events: none; }
+.deck-card { pointer-events: auto; width: min(680px, 100%); max-height: 80vh; overflow-y: auto; background: var(--overlay); border: 1px solid var(--line); border-radius: var(--radius-shell, 18px); padding: 26px 30px; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }
+.deck-head h2 { margin: 6px 0 14px; color: var(--text); font-size: clamp(20px, 2.6vw, 28px); letter-spacing: -.03em; }
+.deck-body { color: var(--text); font-size: 14px; line-height: 1.55; }
+.deck-body p, .deck-notes li { color: var(--text); }
+.deck-notes { margin: 0; padding-left: 18px; }
+.deck-notes li { margin: 6px 0; }
+.deck-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.deck-table th, .deck-table td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; color: var(--text); }
+.deck-table th { color: var(--muted); font: 10px 'DM Mono', monospace; letter-spacing: .11em; }
+.deck-progress { height: 4px; margin-top: 14px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.deck-progress i { display: block; height: 100%; background: var(--dom); transition: width .2s linear; }
+.deck-nav { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.deck-nav button { border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 10px; padding: 10px 16px; cursor: pointer; }
+.deck-nav button:disabled { opacity: .45; cursor: default; }
+.deck-dots { display: flex; gap: 6px; margin-left: 6px; }
+.deck-dots button { width: 10px; height: 10px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: transparent; cursor: pointer; }
+.deck-dots button.on { background: var(--dom); border-color: var(--dom); }
 .workspace { width: min(1320px, 100%); min-height: calc(100vh - 46px); margin: 0 auto; display: grid; grid-template-columns: minmax(330px, 390px) 1fr; }
 .sidebar { display: flex; flex-direction: column; padding: 72px 38px 28px 30px; border-right: 1px solid #ffffff0e; }
 .eyebrow { color: #57e6bf; }
