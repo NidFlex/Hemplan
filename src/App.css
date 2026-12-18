@@ -796,14 +796,14 @@
   left: 0;
   right: 0;
   height: 30px;
-  background: #0c1420;
-  border-top: 1px solid #293749;
+  background: var(--overlay);
+  border-top: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
   font-size: 13px;
-  color: #9aa8bb;
+  color: var(--muted);
   z-index: 100;
 }
 
@@ -820,16 +820,16 @@
 }
 
 .status-label {
-  color: #6b7a8f;
+  color: var(--muted);
 }
 
 .status-value {
-  color: #e0e6ed;
+  color: var(--text);
   font-weight: 500;
 }
 
 .status-violations {
-  color: #ff6b6b;
+  color: var(--danger);
 }
 
 .status-separator {

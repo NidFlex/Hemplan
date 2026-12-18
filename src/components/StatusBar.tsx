@@ -49,7 +49,7 @@ export default function StatusBar({
           <span className="status-value">{passedNorms}/{totalNorms}</span>
         </span>
         <span className="status-item">
-          <span className="status-label">Наезды:</span>
+          <span className="status-label">Замечания:</span>
           <span className="status-value status-violations">{violations}</span>
         </span>
         <span className="status-separator">·</span>
