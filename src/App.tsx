@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type Tool } from './state/store';
 import { usePresentationStore } from './state/presentation';
 import { usePresentationRouting } from './state/usePresentationRouting';
+import { useThemeStore } from './state/themeStore';
+import { THEMES, type ThemeId } from './domain/theme';
 import HelpOverlay from './components/HelpOverlay';
 import ObjectConstructor from './components/ObjectConstructor';
 import NewProjectWizard from './components/NewProjectWizard';
@@ -190,6 +192,12 @@ export default function App() {
   usePresentationRouting();
   const presentationMode = usePresentationStore(state => state.mode);
   const presentationSlide = usePresentationStore(state => state.slide);
+  const theme = useThemeStore(state => state.theme);
+  const setTheme = useThemeStore(state => state.setTheme);
+  // data-theme на <html> переключает токены §5.2 во всей оболочке.
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
   const [autoMenuOpen, setAutoMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
@@ -588,6 +596,20 @@ export default function App() {
           <span><strong>HEMPLAN</strong><small>ДОМ · ПЛАН · ИНЖЕНЕРИЯ</small></span>
         </a>
         <span className="phase-badge"><i />{project ? ` РАЗДЕЛ · ${activeSectionMeta?.shortTitle}` : ' ПРОЕКТЫ · ЛОКАЛЬНО'}</span>
+        {/* Переключатель тем (§5.2): четыре темы из domain/theme.ts */}
+        <div className="theme-picker" role="group" aria-label="Тема оформления">
+          {(Object.keys(THEMES) as ThemeId[]).map(id => (
+            <button
+              key={id}
+              type="button"
+              className={`theme-swatch${theme === id ? ' active' : ''}`}
+              style={{ background: THEMES[id].bg, borderColor: THEMES[id].line }}
+              aria-label={`Тема ${id}`}
+              title={id}
+              onClick={() => setTheme(id)}
+            />
+          ))}
+        </div>
       </header>
 
       {/* Краевые скримы и виньетка (§4.4): pointer-events none,

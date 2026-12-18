@@ -1,15 +1,18 @@
 :root { color-scheme: dark; }
 #root { min-height: 100vh; }
-.app-shell { min-height: 100vh; background: radial-gradient(ellipse at 75% 42%, #101b2c 0, #080d16 58%); }
+.app-shell { min-height: 100vh; background: radial-gradient(ellipse at 75% 42%, var(--overlay) 0, var(--bg) 58%); }
 .topbar { height: 46px; padding: 0 5.4vw; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #ffffff0e; }
 .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
-.brand-mark { width: 35px; height: 35px; display: grid; place-items: center; color: #07120f; background: #57e6bf; border-radius: 10px 10px 10px 3px; font-size: 19px; font-weight: 800; }
+.brand-mark { width: 35px; height: 35px; display: grid; place-items: center; color: #07120f; background: var(--dom); border-radius: 10px 10px 10px 3px; font-size: 19px; font-weight: 800; }
 .brand strong, .brand small { display: block; letter-spacing: .11em; }
 .brand strong { font-size: 12px; }
 .brand small { margin-top: 3px; color: #8290a5; font: 9px 'DM Mono', monospace; }
 .phase-badge, .eyebrow, .panel-title, .metric span, .floor-select span { color: #94a1b5; font: 10px 'DM Mono', monospace; letter-spacing: .11em; }
 .phase-badge { border: 1px solid #263549; border-radius: 99px; padding: 9px 13px; }
-.phase-badge i, .note-dot { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 100%; background: #57e6bf; box-shadow: 0 0 12px #57e6bf77; }
+.phase-badge i, .note-dot { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 100%; background: var(--dom); box-shadow: 0 0 12px color-mix(in srgb, var(--dom) 45%, transparent); }
+.theme-picker { display: flex; gap: 6px; margin-left: auto; }
+.theme-swatch { width: 18px; height: 18px; border-radius: 6px; border: 1px solid var(--line); padding: 0; cursor: pointer; }
+.theme-swatch.active { outline: 2px solid var(--dom); outline-offset: 2px; }
 .workspace { width: min(1320px, 100%); min-height: calc(100vh - 46px); margin: 0 auto; display: grid; grid-template-columns: minmax(330px, 390px) 1fr; }
 .sidebar { display: flex; flex-direction: column; padding: 72px 38px 28px 30px; border-right: 1px solid #ffffff0e; }
 .eyebrow { color: #57e6bf; }
