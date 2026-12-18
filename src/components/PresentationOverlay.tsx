@@ -64,14 +64,16 @@ export default function PresentationOverlay({ mode, onPrint, onOpenHelp }: Prese
     const dwell = mode === 'kiosk' ? KIOSK_DWELL_MS : STORY_DWELL_MS;
     const clock = buildBeatClock(SLIDE_COUNT, dwell);
     const startedAt = Date.now();
-    setElapsed(0);
-    const id = window.setInterval(() => {
+    // Первый тик асинхронный (setTimeout 0) — без синхронного setState внутри effect.
+    const tick = () => {
       const raw = Date.now() - startedAt;
       const value = mode === 'kiosk' ? loopElapsed(raw, clock.totalMs) : raw;
       setSlide(beatIndexAt(clock, value));
       setElapsed(value);
-    }, 250);
-    return () => window.clearInterval(id);
+    };
+    const id = window.setInterval(tick, 250);
+    const first = window.setTimeout(tick, 0);
+    return () => { window.clearInterval(id); window.clearTimeout(first); };
   }, [mode, setSlide]);
 
   const slides: Array<{ title: string; body: ReactNode }> = analysis

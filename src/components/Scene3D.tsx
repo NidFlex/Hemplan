@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, Html, Line, OrbitControls, RoundedBox } from '@react-three/drei';
@@ -143,7 +143,8 @@ type Shared = {
 };
 
 function useSharedResources(wireframe: boolean): Shared {
-  const cache = useMemo(() => new Map<string, THREE.MeshStandardMaterial>(), []);
+  // Кэш материалов живёт в useState: стабильный экземпляр без мутации аргумента хука.
+  const [cache] = useState(() => new Map<string, THREE.MeshStandardMaterial>());
   const geometries = useMemo(() => ({
     box: new THREE.BoxGeometry(1, 1, 1),
     cylinder: new THREE.CylinderGeometry(1, 1, 1, 24),

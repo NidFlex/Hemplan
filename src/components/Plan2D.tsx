@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { normalizeCabinetModule } from '../domain/cabinet';
 import { buildRooms, clampOpeningOffset, openingCenter, openingEndpoints, openingSwing, polyBounds, projectPointToWall, rectPolygon, snapPointToWallNetwork, wallFrame, wallFrameAt, wallPathData, wallPointAt, wallPolygon, wallRenderGeometry } from '../domain/geometry';
 import { shade } from '../domain/color';
@@ -1705,7 +1705,20 @@ export default function Plan2D({
       menuBounds = polyBounds(selectedTrunk.waypoints);
     }
   }
-  const svgRect = svgRef.current?.getBoundingClientRect();
+  // Размер SVG-контейнера синхронизируется через ResizeObserver — ref не читаем при рендере.
+  const [svgRect, setSvgRect] = useState<{ width: number; height: number } | null>(null);
+  const measureSvg = useCallback(() => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (rect) setSvgRect({ width: rect.width, height: rect.height });
+  }, []);
+  useLayoutEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    measureSvg();
+    const observer = new ResizeObserver(measureSvg);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measureSvg]);
   const menuPosition = (() => {
     if (!menuBounds || !svgRect) return null;
     const POPUP_W = popupSize.w;

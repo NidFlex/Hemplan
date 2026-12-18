@@ -314,13 +314,6 @@ export function buildFurniture(item: Item): FurniturePart[] {
         box(w / 2, d - 0.07, bowlH + 0.16, w * 0.8, 0.14, 0.3, PORCELAIN, 'porcelain', 0.02),
       ];
     }
-    case 'tub': {
-      const inner = 0.1;
-      return [
-        box(w / 2, d / 2, height / 2, w, d, height, PORCELAIN, 'porcelain', 0.04),
-        box(w / 2, d / 2, height - 0.04, w - inner * 2, d - inner * 2, 0.08, '#e3e6e4', 'porcelain', 0.03),
-      ];
-    }
     case 'shower': {
       return [
         box(w / 2, d / 2, 0.03, w, d, 0.06, PORCELAIN, 'porcelain', 0.01),
