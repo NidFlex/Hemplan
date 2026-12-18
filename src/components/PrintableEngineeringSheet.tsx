@@ -50,7 +50,7 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
         .split('')
         .filter(character => character.charCodeAt(0) >= 32)
         .join('')
-        .trim() || 'electroplan';
+        .trim() || 'hemplan';
       for (let top = 0, page = 0; top < canvas.height; page += 1) {
         const height = Math.min(sliceHeight, canvas.height - top);
         pageCanvas.height = height;
@@ -85,7 +85,7 @@ export default function PrintableEngineeringSheet({ data, planSvg, onClose }: Pr
     const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${standalone}`], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
-    const safeName = data.projectName.replace(/[<>:"/\\|?*]/g, '_').trim() || 'electroplan';
+    const safeName = data.projectName.replace(/[<>:"/\\|?*]/g, '_').trim() || 'hemplan';
     anchor.href = url;
     anchor.download = `${safeName}-${data.system}.svg`;
     anchor.click();

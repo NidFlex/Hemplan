@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   catalogCategories,
   catalogEntries,
+  catalogPriceFor,
   type CatalogCategory,
   type CatalogEntry,
 } from '../domain/catalog';
@@ -152,6 +153,7 @@ export default function CatalogPanel({
           const isActive = activeEntryId === entry.id;
           const isFromLibrary = entry.id.startsWith('library-');
           const libraryId = isFromLibrary ? entry.id.slice('library-'.length) : null;
+          const price = catalogPriceFor(entry);
           return (
             <div className="catalog-card" key={entry.id}>
               <button
@@ -163,6 +165,11 @@ export default function CatalogPanel({
                 <span className="catalog-symbol" aria-hidden="true">{symbolFor(entry)}</span>
                 <strong>{entry.label}</strong>
                 <small>{sizeLabel(entry)}</small>
+                {price && (
+                  <small className="catalog-price">
+                    ≈ {price.price.toLocaleString('ru-RU')} ₽ · {price.brand}
+                  </small>
+                )}
               </button>
               {isFromLibrary && libraryId && (
                 <button

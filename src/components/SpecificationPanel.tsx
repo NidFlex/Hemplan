@@ -9,7 +9,7 @@ function downloadCsv(projectName: string, rows: SpecificationRow[]) {
   const blob = new Blob([specificationToCsv(rows)], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  const fileName = projectName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'electroplan';
+  const fileName = projectName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'hemplan';
   anchor.href = url;
   anchor.download = `${fileName}-specification.csv`;
   document.body.appendChild(anchor);

@@ -267,3 +267,56 @@ export function placeCatalogEntry(
   };
   return { floor: { ...floor, ventNodes: [...floor.ventNodes, node] }, selection: { kind: 'vent', id: node.id }, error: null };
 }
+
+// Ориентировочные цены мебели и техники (Финал A из hemplan-catalog-integration.md).
+// Live-интеграция Hoff/Лемана ПРО невозможна (гео-блок, анти-бот, нет публичного API
+// и выгружаемых 3D-моделей), поэтому цены — собственный сид с датой актуальности;
+// обновление — офлайн-импортом карточек (фаза B).
+export type CatalogPrice = { price: number; brand: string; asOf: string };
+
+export const catalogPrices: Record<string, CatalogPrice> = {
+  fridge: { price: 62000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  cooktop: { price: 28000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  oven: { price: 34000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  hood: { price: 12000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  microwave: { price: 18000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  sink: { price: 6500, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  dishwasher: { price: 42000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  coffee: { price: 25000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  stool: { price: 3500, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  bed: { price: 38000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  sofa: { price: 45000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  desk: { price: 18000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  chair: { price: 9500, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  wardrobe: { price: 52000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  nightstand: { price: 12000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  console: { price: 14000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  rug: { price: 15000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  plant: { price: 4500, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  lamp: { price: 6800, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  tub: { price: 28000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  shower: { price: 35000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  wc: { price: 16000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  basin: { price: 8500, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  bidet: { price: 14000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  washer: { price: 48000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  dryer: { price: 52000, brand: 'сид · Hoff/Лемана ПРО', asOf: '2026-12-15' },
+  boiler: { price: 35000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  'towel-rail': { price: 2500, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  tv: { price: 65000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  tvset: { price: 75000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  screen: { price: 45000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  projector: { price: 55000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  ust: { price: 30000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  soundbar: { price: 22000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  speaker: { price: 18000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  router: { price: 6500, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  'robot-vacuum': { price: 32000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  'air-conditioner': { price: 45000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+  ac: { price: 45000, brand: 'сид · рынок РФ', asOf: '2026-12-15' },
+};
+
+export function catalogPriceFor(entry: CatalogEntry): CatalogPrice | null {
+  if (entry.kind !== 'item') return null;
+  return catalogPrices[entry.itemKind] ?? catalogPrices[entry.id] ?? null;
+}

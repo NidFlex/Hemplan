@@ -222,9 +222,10 @@
 .help-modal footer { padding: 10px 16px; border-top: 1px solid #2b3a5c; display: flex; justify-content: flex-end; gap: 6px; }
 .help-modal footer button { padding: 7px 14px; background: #111a27; border: 1px solid #293749; border-radius: 7px; color: #b7c3d5; font-size: 11px; cursor: pointer; }
 
-.coach-tour { position: fixed; inset: 0; z-index: 80; }
+/* Подложка тура не перехватывает клики: цель подсвечена, но остаётся нажимаемой */
+.coach-tour { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
 .coach-spot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px #070a12c9; border: 2px solid #57e6bf; pointer-events: none; transition: all 0.2s ease; }
-.coach-card { position: fixed; z-index: 81; display: grid; gap: 7px; padding: 12px 14px; background: #121a2c; border: 1px solid #3a4c76; border-radius: 12px; box-shadow: 0 16px 46px #000c; }
+.coach-card { position: fixed; z-index: 81; pointer-events: auto; display: grid; gap: 7px; padding: 12px 14px; background: #121a2c; border: 1px solid #3a4c76; border-radius: 12px; box-shadow: 0 16px 46px #000c; }
 .coach-count { color: #57e6bf; font: 9px 'DM Mono', monospace; letter-spacing: .08em; }
 .coach-card strong { color: #e9f0ff; font-size: 12px; }
 .coach-card p { color: #c6d2e2; font-size: 11px; line-height: 1.5; }
@@ -586,6 +587,11 @@
 .estimate-total > span { color: #8ca397; font: 9px 'DM Mono', monospace; letter-spacing: .1em; }
 .estimate-total strong { color: #91f0d7; font-size: clamp(26px, 4vw, 38px); font-weight: 500; letter-spacing: -.04em; }
 .estimate-total small { color: #8290a5; font-size: 10px; }
+/* Выбор покрытия (фаза UI): два крупных селекта — стены и пол */
+.finish-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px 18px; border-bottom: 1px solid #ffffff0a; }
+.finish-picker label { display: grid; gap: 5px; color: #9aa8bb; font-size: 10px; }
+.finish-picker select { padding: 9px 10px; border: 1px solid #293749; border-radius: 7px; background: #111a27; color: #e8edf7; font-size: 12px; }
+@media (max-width: 780px) { .finish-picker { grid-template-columns: 1fr; } }
 .estimate-table th:first-child { color: #cbd4e2; }
 .estimate-table td:last-child { color: #dce5f1; font-family: 'DM Mono', monospace; white-space: nowrap; }
 .placing-object { cursor: crosshair; }
@@ -1129,6 +1135,69 @@
   }
 }
 
+/* 3D-сцена: главная сцена занимает всю площадку контента */
+.scene3d-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 420px;
+  border: 1px solid #1d2940;
+  border-radius: 10px;
+  background: #0a111d;
+  overflow: hidden;
+}
+
+.scene3d-root > div:first-child { flex: 1; min-height: 0; }
+
+.scene3d-toolbar {
+  order: -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px 0;
+}
+
+.scene3d-chip {
+  padding: 6px 12px;
+  border: 1px solid #263650;
+  border-radius: 999px;
+  background: #0e1624;
+  color: #9fb0c6;
+  font-size: 11px;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.scene3d-chip:hover { color: #e8edf7; background: #162134; }
+.scene3d-chip[aria-pressed='true'] { border-color: #3a877855; background: #142823; color: #73e5cb; }
+
+.scene3d-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: #718198;
+  font-size: 10px;
+  border-top: 1px solid #1d2940;
+}
+
+.scene3d-label-wrap { pointer-events: none; }
+
+.scene3d-label {
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #0d1624dd;
+  border: 1px solid #263650;
+  color: #d7e3f5;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.scene3d-label span:last-child { color: #8290a5; font-size: 10px; }
+
 /* Desktop: всё приложение вписано в окно, скроллятся только внутренние области */
 @media (min-width: 781px) {
   .app-shell { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
@@ -1137,6 +1206,7 @@
   .sidebar { position: static; height: 100%; overflow-y: auto; }
   .content { min-height: 0; overflow-y: auto; padding: 16px clamp(16px, 2.5vw, 36px) 46px; display: flex; flex-direction: column; }
   .content > * { flex: none; }
+  .content .scene3d-root { flex: 1; min-height: 0; }
   .plan-with-control { flex: 1; min-height: 0; align-items: stretch; }
   .plan-editor { display: flex; flex-direction: column; min-height: 0; }
   .plan-canvas-wrap { flex: 1; min-height: 260px; }

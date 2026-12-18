@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type Tool } from './state/store';
 import HelpOverlay from './components/HelpOverlay';
 import ObjectConstructor from './components/ObjectConstructor';
@@ -10,13 +10,15 @@ import CutListDialog from './components/CutListDialog';
 import { moduleFromItem } from './domain/cutlist';
 import { cabinetCatalogEntry, type CabinetModule } from './domain/cabinet';
 import Plan2D from './components/Plan2D';
-import Plan3D from './components/Plan3D';
+import Scene3D from './components/Scene3D';
 import CatalogPanel from './components/CatalogPanel';
 import ControlPanel from './components/ControlPanel';
 import StatusBar from './components/StatusBar';
 import BoardPanel from './components/BoardPanel';
 import EstimatePanel from './components/EstimatePanel';
+import FinishPanel from './components/FinishPanel';
 import SpecificationPanel from './components/SpecificationPanel';
+import { planFinishes, readFinishAssignments, assignFinishMaterial as assignFinishMaterialDomain, type FinishSurface } from './domain/materials';
 import PrintableEngineeringSheet from './components/PrintableEngineeringSheet';
 import { auditProject, type AuditFinding } from './domain/audit';
 import { buildSpecification, calculateProjectEstimate, type ProjectEstimate, type SpecificationRow } from './domain/commercial';
@@ -87,7 +89,7 @@ function downloadProject(project: Project) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `${project.name || 'electroplan'}.json`;
+  anchor.download = `${project.name || 'hemplan'}.json`;
   anchor.click();
   URL.revokeObjectURL(url);
 }
@@ -365,6 +367,19 @@ export default function App() {
     }
   }, [floor, projectSettings, electricalReport, waterReport, ventilationReport]);
 
+  // Отделка: выбор покрытия хранится в Floor.extra.finishAssignments (фаза UI).
+  const finishAssignments = useMemo(
+    () => (floor ? readFinishAssignments(floor) : {}),
+    [floor],
+  );
+  const finishPlan = useMemo(
+    () => (floor ? planFinishes(floor, finishAssignments) : { rows: [], total: 0, wallArea: 0, floorArea: 0 }),
+    [floor, finishAssignments],
+  );
+  const assignFinishMaterial = useCallback((surface: FinishSurface, materialId: string) => {
+    updateFloor(current => assignFinishMaterialDomain(current, surface, materialId));
+  }, [updateFloor]);
+
   const auditReport = useMemo((): { findings: AuditFinding[]; error: string | null } => {
     if (!floor || !projectCircuits || !electricalReport.calculation ||
       !waterReport.calculation || !ventilationReport.calculation) {
@@ -492,9 +507,9 @@ export default function App() {
           aria-expanded={sidebarOpen}
           onClick={() => setSidebarOpen(current => !current)}
         >☰</button>
-        <a className="brand" href="/" aria-label="Electroplan — главная">
-          <span className="brand-mark">E</span>
-          <span><strong>ELECTROPLAN</strong><small>ПЛАНИРОВЩИК · ИНЖЕНЕРИЯ</small></span>
+        <a className="brand" href="/" aria-label="Hemplan — главная">
+          <span className="brand-mark">H</span>
+          <span><strong>HEMPLAN</strong><small>ДОМ · ПЛАН · ИНЖЕНЕРИЯ</small></span>
         </a>
         <span className="phase-badge"><i />{project ? ` РАЗДЕЛ · ${activeSectionMeta?.shortTitle}` : ' ПРОЕКТЫ · ЛОКАЛЬНО'}</span>
       </header>
@@ -774,7 +789,7 @@ export default function App() {
                       />
                     </div>
                   ) : (
-                    <Plan3D
+                    <Scene3D
                       floor={floor}
                       circuits={project.circuits}
                       selected={selected}
@@ -897,7 +912,12 @@ export default function App() {
                 <div className="error-box electrical-error" role="alert">
                   <strong>Смета не рассчитана</strong><span>{commercialReport.error}</span>
                 </div>
-              ) : commercialReport.estimate && <EstimatePanel estimate={commercialReport.estimate} />)}
+              ) : (
+                <>
+                  {commercialReport.estimate && <EstimatePanel estimate={commercialReport.estimate} />}
+                  <FinishPanel plan={finishPlan} assignments={finishAssignments} onAssign={assignFinishMaterial} />
+                </>
+              ))}
 
               {activeSection === 'water' && (waterReport.error ? (
                 <div className="error-box electrical-error" role="alert">

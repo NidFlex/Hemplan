@@ -192,7 +192,7 @@ export default function ControlPanel({
     const canvas = document.querySelector<HTMLCanvasElement>('canvas.plan-3d-canvas');
     if (!canvas) return;
     const link = document.createElement('a');
-    link.download = `electroplan-3d-${Date.now()}.png`;
+    link.download = `hemplan-3d-${Date.now()}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   }
