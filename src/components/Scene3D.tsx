@@ -9,6 +9,7 @@ import { buildRooms, openingCenter, openingEndpoints, wallFrame, wallStripPolygo
 import { calculateRoomHeatmap } from '../domain/heatmap';
 import { findTrunkTap } from '../domain/trunks';
 import { linkColor } from '../domain/network';
+import { resolveTier, TIERS } from '../domain/quality-tiers';
 import type { Circuit, Floor, Item, Pt, Room, Trunk, Wall } from '../domain/types';
 import type { Selection } from './Plan2D';
 
@@ -846,7 +847,16 @@ export default function Scene3D({
   onUpdateSetting,
   onSelect,
 }: Props) {
-  const scene = useMemo(() => readScene(settings), [settings]);
+  const tier = TIERS[resolveTier(String(settings['scene3d.quality'] ?? 'balanced'))];
+  const scene = useMemo(() => {
+    const raw = readScene(settings);
+    // Тир (§6, Ф8) ограничивает dpr/тени/свечение поверх пользовательских настроек.
+    return {
+      ...raw,
+      glow: Math.min(100, Math.round(raw.glow * tier.glowScale)),
+      shadows: raw.shadows && tier.shadows,
+    };
+  }, [settings, tier]);
   const bounds = useMemo(() => floorBounds(floor.walls), [floor.walls]);
   // Свет/тени следуют за масштабом сцены, camera-риг — нет.
   const sceneScale = Math.max(0.2, scene.scale / 100);
@@ -864,7 +874,7 @@ export default function Scene3D({
     <div className="scene3d-root" data-export-frame="scene3d">
       <Canvas
         shadows={scene.shadows}
-        dpr={[1, scene.quality === 'fast' ? 1 : 1.6]}
+        dpr={[1, tier.dprCap]}
         camera={{ fov: 45, near: 0.1, far: 500 }}
         gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true }}
         onCreated={({ gl }) => {

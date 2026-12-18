@@ -1,5 +1,6 @@
 import type { Floor, Trunk } from '../domain/types';
 import { resolveItemMove } from '../domain/placement';
+import { resolveTier } from '../domain/quality-tiers';
 
 type Props = {
   floor: Floor;
@@ -427,12 +428,12 @@ export default function ControlPanel({
           <label>
             <span>Качество рендера</span>
             <select
-              value={scene3d.quality}
+              value={resolveTier(scene3d.quality)}
               onChange={event => onUpdateSetting('scene3d.quality', event.target.value)}
             >
-              <option value="fast">Быстрое</option>
-              <option value="balanced">Сбалансированное</option>
-              <option value="high">Высокое</option>
+              <option value="T0">T0 · эконом</option>
+              <option value="T1">T1 · баланс</option>
+              <option value="T2">T2 · полный</option>
             </select>
           </label>
           <label className="control-toggle">
