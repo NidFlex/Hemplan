@@ -84,6 +84,7 @@ npm run lint
 - **Тиры рендера (§6, Ф8):** `src/domain/quality-tiers.ts` — T0/T1/T2 (dpr, тени, свечение); легаси-значения `fast/balanced/high` продолжают работать.
 - **Звук (§6, Ф9):** `src/domain/audio-feedback.ts` — ленивый WebAudio-контекст, no-op без него; короткие сигналы на авто-операциях.
 - **a11y (§10):** skip-link, видимый фокус, `aria-current` на темах, `aria-live` на контенте, `role=alert/status` на ошибках и тостах.
+- **Перф (§6):** `Scene3D` грузится лениво (`React.lazy`) — three/fiber/drei вынесены в отдельный чанк (999 kB, gzip 270 kB), начальный бандл ужался с 1711 до 712 kB (gzip 213 kB); jspdf/html2canvas уже ленивые под печатью; тиры T0–T2 ограничивают dpr/тени/свечение.
 - **Дефекты:** D1 (семь мёртвых контролов), D2 (hex в PDF-пайплайне), D3 (якорь exportFrame), D4 («Замечания» в статус-баре), D5 (deferred dispose в StrictMode), D6 (пины версий зависимостей) — закрыты, тесты не тронуты.
 
 Завершение фаз проверяется `npx tsc -b --noEmit`, `npx vitest run` и `npx vite build`; каждая фаза коммитится и пушится в `NidFlex/Hemplan`.

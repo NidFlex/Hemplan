@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { useStore, type Tool } from './state/store';
 import { usePresentationStore } from './state/presentation';
 import { usePresentationRouting } from './state/usePresentationRouting';
@@ -15,7 +15,9 @@ import CutListDialog from './components/CutListDialog';
 import { moduleFromItem } from './domain/cutlist';
 import { cabinetCatalogEntry, type CabinetModule } from './domain/cabinet';
 import Plan2D from './components/Plan2D';
-import Scene3D from './components/Scene3D';
+// Perf (§6): three/fiber/drei вынесены в отдельный чанк — 3D-сцена грузится
+// лениво, только когда пользователь переключается на вид '3d' (по умолчанию 2D).
+const Scene3D = lazy(() => import('./components/Scene3D'));
 import CatalogPanel from './components/CatalogPanel';
 import ControlPanel from './components/ControlPanel';
 import StatusBar from './components/StatusBar';
@@ -908,16 +910,25 @@ export default function App() {
                       />
                     </div>
                   ) : (
-                    <Scene3D
-                      floor={floor}
-                      circuits={project.circuits}
-                      selected={selected}
-                      routeHeight={routeHeight}
-                      settings={project.settings}
-                      showHeatmap={showHeatmap}
-                      onUpdateSetting={updateSetting}
-                      onSelect={select}
-                    />
+                    <Suspense
+                      fallback={
+                        <div className="scene-loading shell-glass-2" role="status" aria-live="polite">
+                          <span className="scene-loading-dot" aria-hidden="true" />
+                          Подготовка 3D-сцены…
+                        </div>
+                      }
+                    >
+                      <Scene3D
+                        floor={floor}
+                        circuits={project.circuits}
+                        selected={selected}
+                        routeHeight={routeHeight}
+                        settings={project.settings}
+                        showHeatmap={showHeatmap}
+                        onUpdateSetting={updateSetting}
+                        onSelect={select}
+                      />
+                    </Suspense>
                   )}
                 </>
               )}
