@@ -1960,7 +1960,13 @@ export default function Plan2D({
         <rect data-kind="plan-grid" x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="url(#grid-large)" />
 
         {rooms.map(room => (
-          <g key={room.id} data-kind="room" data-id={room.id}>
+          <g
+            key={room.id}
+            data-kind="room"
+            data-id={room.id}
+            role="button"
+            aria-label={`${room.name}, ${room.area.toFixed(1)} м²`}
+          >
             <rect x={room.bbox.x} y={room.bbox.y} width={room.bbox.w} height={room.bbox.h} fill={colors.room} />
             <text x={room.centroid.x} y={room.centroid.y - 0.04} className="plan-room-name" textAnchor="middle">{room.name}</text>
             <text x={room.centroid.x} y={room.centroid.y + 0.12} className="plan-room-area" textAnchor="middle">{room.bbox.w.toFixed(2)} × {room.bbox.h.toFixed(2)} м</text>
