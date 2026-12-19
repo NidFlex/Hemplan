@@ -19,6 +19,18 @@ export const TONES: Record<FeedbackKind, ToneSpec> = {
 };
 
 let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+let muted = false;
+
+/** Master-гейн всего звука (§8.7): mute глушит все сигналы разом. */
+export function setMuted(next: boolean): void {
+  muted = next;
+  if (master) master.gain.value = next ? 0 : 1;
+}
+
+export function isMuted(): boolean {
+  return muted;
+}
 
 function ensureContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -27,13 +39,17 @@ function ensureContext(): AudioContext | null {
   const Ctor = w.AudioContext ?? w.webkitAudioContext;
   if (!Ctor) return null;
   ctx = new Ctor();
+  master = ctx.createGain();
+  master.gain.value = muted ? 0 : 1;
+  master.connect(ctx.destination);
   return ctx;
 }
 
 export function playFeedback(kind: FeedbackKind): void {
+  if (muted) return;
   const spec = TONES[kind];
   const audio = ensureContext();
-  if (!audio) return;
+  if (!audio || !master) return;
   const osc = audio.createOscillator();
   const gain = audio.createGain();
   osc.type = spec.type;
@@ -44,7 +60,7 @@ export function playFeedback(kind: FeedbackKind): void {
   gain.gain.exponentialRampToValueAtTime(0.18, now + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.0001, end);
   osc.connect(gain);
-  gain.connect(audio.destination);
+  gain.connect(master);
   osc.start();
   osc.stop(end + 0.02);
 }

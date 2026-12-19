@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } fro
 import { useStore, type Tool } from './state/store';
 import { usePresentationStore } from './state/presentation';
 import { usePresentationRouting } from './state/usePresentationRouting';
-import { playFeedback } from './domain/audio-feedback';
+import { playFeedback, setMuted } from './domain/audio-feedback';
 import { useThemeStore } from './state/themeStore';
 import { THEMES, type ThemeId } from './domain/theme';
 import HelpOverlay from './components/HelpOverlay';
@@ -196,6 +196,18 @@ export default function App() {
 
   const [gridStep, setGridStep] = useState(0.05);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Звук, fullscreen и focus mode (§4.7, §8.7).
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const toggleAudioMute = () => {
+    setAudioMuted(current => {
+      const next = !current;
+      setMuted(next);
+      return next;
+    });
+  };
   // Маршруты режимов (§4, Ф5): URL — источник истины, store живёт поверх него.
   usePresentationRouting();
   const presentationMode = usePresentationStore(state => state.mode);
@@ -206,6 +218,30 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+  // Fullscreen (§4.7): состояние кнопки отражает режим; kiosk входит автоматически.
+  useEffect(() => {
+    const handler = () => setIsFullscreen(document.fullscreenElement !== null);
+    document.addEventListener('fullscreenchange', handler);
+    return () => document.removeEventListener('fullscreenchange', handler);
+  }, []);
+  useEffect(() => {
+    if (presentationMode !== 'kiosk') return;
+    // Kiosk по умолчанию muted (§8.7), включается жестом; fullscreen авто.
+    // setState отложен тиком — effect синхронизируется с внешней системой.
+    const id = window.setTimeout(() => {
+      setAudioMuted(true);
+      setMuted(true);
+    }, 0);
+    const el = mainRef.current;
+    if (el && !document.fullscreenElement) void el.requestFullscreen().catch(() => undefined);
+    return () => window.clearTimeout(id);
+  }, [presentationMode]);
+  const toggleFullscreen = () => {
+    const el = mainRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void el.requestFullscreen().catch(() => undefined);
+  };
   const [autoMenuOpen, setAutoMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
@@ -480,6 +516,23 @@ export default function App() {
         store.setSlide(store.slide + (event.key === 'ArrowRight' ? 1 : -1));
         return;
       }
+      // Клавиатурная карта (§10.4): F — focus mode, G — сетка, L — метки.
+      // Существующие хоткеи инструментов (W/R/M) не трогаем.
+      if (event.code === 'KeyF') {
+        event.preventDefault();
+        setFocusMode(current => !current);
+        return;
+      }
+      if (event.code === 'KeyG' && project) {
+        event.preventDefault();
+        updateSetting('scene3d.grid', !(project.settings['scene3d.grid'] ?? true));
+        return;
+      }
+      if (event.code === 'KeyL' && project) {
+        event.preventDefault();
+        updateSetting('scene3d.dimensions', !(project.settings['scene3d.dimensions'] ?? true));
+        return;
+      }
       const arrows: Record<string, [number, number]> = {
         ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
       };
@@ -554,7 +607,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement, gridStep, placementOptions, planView, presentationMode]);
+  }, [undo, redo, selected, floor, updateFloor, select, setTool, setPlanView, cancelCatalogPlacement, gridStep, placementOptions, planView, presentationMode, project, updateSetting]);
 
   async function importFile(file?: File) {
     if (!file) return;
@@ -597,7 +650,7 @@ export default function App() {
   const activeSectionMeta = workspaceSections.find(section => section.id === activeSection);
 
   return (
-    <main className="app-shell" data-mode={presentationMode} data-deck-slide={String(presentationSlide).padStart(2, '0')}>
+    <main className="app-shell" ref={mainRef} data-mode={presentationMode} data-deck-slide={String(presentationSlide).padStart(2, '0')} data-focus={focusMode ? 'on' : 'off'}>
       {/* Skip-link (§10): переход к основному содержимому с клавиатуры */}
       <a className="skip-link" href="#workspace">К основному содержимому</a>
       <header className="topbar">
@@ -627,6 +680,33 @@ export default function App() {
               onClick={() => setTheme(id)}
             />
           ))}
+        </div>
+        {/* Контролы сцены (§4.5): mute, focus mode, fullscreen */}
+        <div className="topbar-actions" role="group" aria-label="Контролы сцены">
+          <button
+            type="button"
+            className="topbar-action"
+            aria-pressed={audioMuted}
+            aria-label={audioMuted ? 'Звук выключен' : 'Звук включён'}
+            title={audioMuted ? 'Включить звук' : 'Выключить звук'}
+            onClick={toggleAudioMute}
+          >{audioMuted ? '🔇' : '🔊'}</button>
+          <button
+            type="button"
+            className="topbar-action"
+            aria-pressed={focusMode}
+            aria-label="Режим фокуса"
+            title="Режим фокуса (F)"
+            onClick={() => setFocusMode(current => !current)}
+          >F</button>
+          <button
+            type="button"
+            className="topbar-action"
+            aria-pressed={isFullscreen}
+            aria-label="Полный экран"
+            title="Полный экран (Esc выходит)"
+            onClick={toggleFullscreen}
+          >⛶</button>
         </div>
       </header>
 

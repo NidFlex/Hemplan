@@ -221,6 +221,37 @@
 [data-theme='paper'] .shell-glass-2 {
   background: rgba(255, 255, 255, 0.9);
 }
+
+/* Дисклеймеры и контролы топбара (§4.5, §5.8, §13.6) */
+.deck-disclaimer,
+.photo-disclaimer {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.topbar-actions { display: flex; gap: 8px; margin-left: auto; }
+.topbar-action {
+  min-width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+}
+.topbar-action[aria-pressed='true'] { border-color: var(--dom); color: var(--dom); }
+/* Focus mode (§4.7, §14.8): rail схлопнут до иконок, контролы остаются
+   в DOM и возвращаются той же кнопкой/клавишей F; сцена получает максимум
+   площади. Колонка-right появится с полной миграцией Ф3. */
+.app-shell[data-focus='on'] .sidebar {
+  width: 72px;
+  min-width: 72px;
+  max-width: 72px;
+  overflow: hidden;
+}
 [data-theme='paper'] .edge-scrim {
   background:
     linear-gradient(to bottom, rgba(247, 244, 238, 0.55), rgba(247, 244, 238, 0) 120px),

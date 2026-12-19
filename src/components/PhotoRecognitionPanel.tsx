@@ -250,6 +250,8 @@ export default function PhotoRecognitionPanel({ onClose, onPlace, onCreateCabine
                 </button>
               ))}
             </div>
+            {/* Честная подпись (§5.8, §13.6): локальная эвристика, не нейросеть */}
+            <p className="photo-disclaimer">Локальный анализ изображения, не нейросеть.</p>
             <label className="photo-field">
               <span>Тип объекта</span>
               <select value={kind ?? ''} onChange={event => chooseKind(event.target.value)}>

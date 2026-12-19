@@ -134,11 +134,15 @@ export default function PresentationOverlay({ mode, onPrint, onOpenHelp }: Prese
         {
           title: 'Оценка планировки',
           body: (
-            <p>
-              Итого {analysis.score.total}/100 · свет {analysis.score.parts.daylight}/30 ·
-              треугольник {analysis.score.parts.triangle}/20 · акустика {analysis.score.parts.acoustic}/25 ·
-              простор {analysis.score.parts.spacing}/15.
-            </p>
+            <>
+              <p>
+                Итого {analysis.score.total}/100 · свет {analysis.score.parts.daylight}/30 ·
+                треугольник {analysis.score.parts.triangle}/20 · акустика {analysis.score.parts.acoustic}/25 ·
+                простор {analysis.score.parts.spacing}/15.
+              </p>
+              {/* Дисклеймер (§5.8, §13.6): оценка — детерминированная формула, не проект */}
+              <p className="deck-disclaimer">Оценочный расчёт. Не заменяет проект вентиляции и инсоляции.</p>
+            </>
           ),
         },
         {
